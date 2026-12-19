@@ -31,43 +31,6 @@ def _default_skirt_steps(data: dict) -> list[dict]:
             "press": "Steam-press flat to remove folds before cutting (no heavy pressure).",
             "pitfall": "Cutting without checking directional nap or mirror pairs.",
         },
-        {
-            "step": 2,
-            "title": "Staystitch Waistline",
-            "detail": "Run a staystitch just inside the waist seam allowance to prevent stretching on the bias.",
-            "press": "None.",
-            "pitfall": "Pulling the curved edge while feeding under the presser foot.",
-        },
-        {
-            "step": 3,
-            "title": "Join Panels & Closure",
-            "detail": (
-                "Pin right sides together matching notches. Sew seams at the specified seam allowance, "
-                "leaving the closure opening (invisible zipper or placket) free."
-            ),
-            "press": "Press seams open or to one side over a tailor's ham / steam iron.",
-            "pitfall": "Twisting bias panels so the hem sits unevenly.",
-        },
-        {
-            "step": 4,
-            "title": "Lining / Waistband Finish",
-            "detail": (
-                "Assemble lining identically if included. Join right sides together at the waist/top edge, "
-                "turn right side out, and understitch close to the lining."
-            ),
-            "press": "Light steam press along the upper edge.",
-            "pitfall": "Lining peeking out past the waist edge.",
-        },
-        {
-            "step": 5,
-            "title": "Hemming & Final Press",
-            "detail": (
-                "Let the garment hang for several hours so bias hem drops naturally. "
-                "Level the hem, then finish with narrow turn-and-stitch, blind hem, or overlock."
-            ),
-            "press": "Final steam press according to fabric fiber.",
-            "pitfall": "Hemming immediately off the machine on a circle skirt.",
-        },
     ]
 
 
@@ -167,18 +130,18 @@ def export_pattern_pdf(
     page_w, page_h = A4
     c = canvas.Canvas(out_path, pagesize=A4)
 
-    # עמוד 1: כיול 10x10 ס"מ + מידות הגזרה
+    # עמוד 1: כיול + מידות
     c.setFont("Helvetica-Bold", 14)
     c.drawString(mm(20), page_h - mm(25), "Calibration Page - Print at 100% / Actual Size")
     c.setFont("Helvetica", 11)
-    c.drawString(mm(20), page_h - mm(33), f"Pattern: {data.get('title', 'Pattern')}")
+    c.drawString(mm(20), page_h - mm(33), f"Pattern: {data.get('title', 'Pattern')} ({data.get('garment_type', 'circle_skirt')})")
     m = data.get("measurements", {})
     sa_val = data.get("construction", {}).get("seam_allowance_cm", "-")
     c.setFont("Helvetica", 10)
     c.drawString(
         mm(20),
         page_h - mm(41),
-        f"Waist: {m.get('waist_cm', '-')} cm | Hip: {m.get('hip_cm', '-')} cm | Length: {m.get('skirt_length_cm', '-')} cm | SA: {sa_val} cm",
+        f"Bust: {m.get('bust_cm', '-')} | Waist: {m.get('waist_cm', '-')} | Hip: {m.get('hip_cm', '-')} | Length: {m.get('skirt_length_cm', '-')} cm | SA: {sa_val} cm",
     )
     c.setLineWidth(1.5)
     c.rect(mm(20), page_h - mm(140), mm(100), mm(100))
@@ -186,11 +149,10 @@ def export_pattern_pdf(
     c.drawString(mm(22), page_h - mm(95), "10cm x 10cm")
     c.showPage()
 
-    # עמוד 2: תרשים גזרה לכל פאנל
+    # עמוד 2: תרשים גזרה
     panels = data.get("panels", [])
     if not panels:
         panels = [{"panel_id": "P1", "name": "Panel 1", "geometry": {}}]
-
     for panel in panels:
         _draw_arc_panel(c, panel, page_w, page_h)
         c.showPage()
@@ -205,12 +167,10 @@ def export_pattern_pdf(
         page_h - mm(31),
         f"Grid: {grid['rows']} rows x {grid['cols']} cols = {grid['total_pages']} pages (margin {grid['margin_mm']} mm)",
     )
-
     cell_w = mm(26)
     cell_h = mm(34)
     start_x = mm(16)
     start_y = page_h - mm(52)
-
     for tile in grid["tiles"]:
         x = start_x + (tile["col"] - 1) * cell_w
         y = start_y - tile["row"] * cell_h
@@ -221,49 +181,54 @@ def export_pattern_pdf(
         c.drawString(x + mm(2), y + cell_h - mm(8), tile["label"])
         c.setFont("Helvetica", 7.5)
         c.drawString(x + mm(2), y + mm(4), f"{int(tile['x0_mm'])}-{int(tile['x1_mm'])}mm")
-
     c.showPage()
 
-    # עמוד 4: שלבי תפירה מפורטים
-    steps = data.get("sewing_steps") or _default_skirt_steps(data)
+    # עמוד 4: רשימת קניות + שלבי תפירה
     margin = mm(16)
     y = page_h - mm(22)
-
     c.setFont("Helvetica-Bold", 15)
-    c.drawString(margin, y, f"Sewing Instructions - {data.get('title', 'Pattern')}")
-    y -= mm(10)
+    c.drawString(margin, y, f"Shopping List & Sewing Steps - {data.get('title', 'Pattern')}")
+    y -= mm(9)
 
+    shopping = data.get("shopping_list", [])
+    if shopping:
+        c.setFont("Helvetica-Bold", 12)
+        c.drawString(margin, y, "What to Buy")
+        y -= mm(5.5)
+        c.setFont("Helvetica", 9.5)
+        for row in shopping:
+            line = f"- {row.get('item', '')}: {row.get('qty', '')} ({row.get('notes', '')})"
+            for wrapped in _wrap_text(line, 96):
+                c.drawString(margin + mm(2), y, wrapped)
+                y -= mm(4.6)
+        y -= mm(4)
+
+    steps = data.get("sewing_steps") or _default_skirt_steps(data)
     for s in steps:
         if y < mm(45):
             c.showPage()
             y = page_h - mm(22)
-
         step_num = s.get("step", s.get("step_number", ""))
         title = s.get("title", "")
         detail = s.get("detail", s.get("instruction", ""))
         press = s.get("press", "")
         pitfall = s.get("pitfall", "")
 
-        c.setFont("Helvetica-Bold", 11.5)
+        c.setFont("Helvetica-Bold", 11)
         c.drawString(margin, y, f"{step_num}. {title}")
-        y -= mm(5.5)
-
-        c.setFont("Helvetica", 10)
-        for line in _wrap_text(detail, 92):
+        y -= mm(5)
+        c.setFont("Helvetica", 9.5)
+        for line in _wrap_text(detail, 94):
             c.drawString(margin + mm(3), y, line)
-            y -= mm(4.8)
-
+            y -= mm(4.5)
         if press:
-            c.setFont("Helvetica-Oblique", 9.5)
+            c.setFont("Helvetica-Oblique", 9)
             c.drawString(margin + mm(3), y, f"Pressing: {press}")
-            y -= mm(4.8)
-
+            y -= mm(4.5)
         if pitfall:
-            c.setFont("Helvetica", 9.5)
+            c.setFont("Helvetica", 9)
             c.drawString(margin + mm(3), y, f"Common pitfall: {pitfall}")
-            y -= mm(6.5)
-
-        y -= mm(2)
+            y -= mm(6)
 
     c.save()
 
