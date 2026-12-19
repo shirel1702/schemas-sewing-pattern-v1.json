@@ -1,0 +1,284 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/schemas/sewing-pattern-v1.json",
+  "title": "SewingPatternSpec",
+  "description": "מפרט מלא לגזרת תפירה פרמטרית, חלקים וקטוריים והוראות תפירה שלביות.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "pattern_id",
+    "title",
+    "garment_family",
+    "units",
+    "measurements_cm",
+    "fabric_spec",
+    "construction_spec",
+    "panels",
+    "sewing_steps"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "pattern_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "garment_family": {
+      "type": "string",
+      "enum": [
+        "paneled_corset",
+        "skirt_circle",
+        "skirt_balloon",
+        "skort",
+        "tailored_trousers",
+        "bomber_jacket",
+        "evening_bodice"
+      ]
+    },
+    "units": {
+      "type": "string",
+      "enum": ["cm", "mm"]
+    },
+    "measurements_cm": {
+      "type": "object",
+      "required": ["bust", "underbust", "waist", "hips"],
+      "additionalProperties": false,
+      "properties": {
+        "bust": { "type": "number", "minimum": 40, "maximum": 220 },
+        "underbust": { "type": "number", "minimum": 35, "maximum": 200 },
+        "waist": { "type": "number", "minimum": 35, "maximum": 200 },
+        "hips": { "type": "number", "minimum": 45, "maximum": 240 },
+        "chest_depth": { "type": "number", "minimum": 0, "maximum": 40 },
+        "waist_to_hip": { "type": "number", "minimum": 5, "maximum": 50 },
+        "nape_to_waist": { "type": "number", "minimum": 20, "maximum": 70 },
+        "target_length": { "type": "number", "minimum": 5, "maximum": 220 },
+        "sleeve_length": { "type": "number", "minimum": 0, "maximum": 100 }
+      }
+    },
+    "fabric_spec": {
+      "type": "object",
+      "required": ["fabric_type", "stretch_percent_warp", "stretch_percent_weft", "ease_policy"],
+      "additionalProperties": false,
+      "properties": {
+        "fabric_type": {
+          "type": "string",
+          "enum": ["woven_rigid", "knit_stretch", "corduroy", "suede", "lace", "lining_silk"]
+        },
+        "weight_gsm": { "type": "number", "minimum": 30, "maximum": 1200 },
+        "stretch_percent_warp": { "type": "number", "minimum": 0, "maximum": 150 },
+        "stretch_percent_weft": { "type": "number", "minimum": 0, "maximum": 150 },
+        "directional_nap": { "type": "boolean", "default": false },
+        "ease_policy": {
+          "type": "object",
+          "required": ["bust_ease", "waist_ease", "hip_ease"],
+          "additionalProperties": false,
+          "properties": {
+            "bust_ease": { "type": "number", "minimum": -15, "maximum": 30 },
+            "underbust_ease": { "type": "number", "minimum": -15, "maximum": 20 },
+            "waist_ease": { "type": "number", "minimum": -15, "maximum": 30 },
+            "hip_ease": { "type": "number", "minimum": -10, "maximum": 35 }
+          }
+        }
+      }
+    },
+    "construction_spec": {
+      "type": "object",
+      "required": ["closure_type", "has_lining", "default_seam_allowance"],
+      "additionalProperties": false,
+      "properties": {
+        "closure_type": {
+          "type": "string",
+          "enum": ["invisible_zipper", "exposed_zipper", "lace_up_back", "hook_and_eye", "buttons", "none"]
+        },
+        "has_lining": { "type": "boolean" },
+        "lining_method": {
+          "type": "string",
+          "enum": ["bagging", "slip_stitch", "facing_only", "none"]
+        },
+        "has_boning": { "type": "boolean", "default": false },
+        "boning_channels": { "type": "integer", "minimum": 0, "maximum": 32 },
+        "interfacing_required": { "type": "boolean", "default": false },
+        "default_seam_allowance": {
+          "$ref": "#/$defs/seamAllowanceSpec"
+        },
+        "hem_allowance": { "type": "number", "minimum": 0, "maximum": 15 }
+      }
+    },
+    "validation_checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "waist_circumference_tolerance": { "type": "number", "minimum": 0, "maximum": 3, "default": 0.3 },
+        "bust_circumference_tolerance": { "type": "number", "minimum": 0, "maximum": 3, "default": 0.5 },
+        "matching_seam_tolerance": { "type": "number", "minimum": 0, "maximum": 2, "default": 0.2 }
+      }
+    },
+    "panels": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["panel_id", "name", "role", "cut_quantities", "seam_allowance", "geometry"],
+        "additionalProperties": false,
+        "properties": {
+          "panel_id": { "type": "string" },
+          "name": { "type": "string" },
+          "role": {
+            "type": "string",
+            "enum": ["center_front", "side_front", "side_panel", "side_back", "center_back", "waistband", "sleeve", "collar", "lining_panel"]
+          },
+          "cut_quantities": {
+            "type": "object",
+            "required": ["self_fabric"],
+            "additionalProperties": false,
+            "properties": {
+              "self_fabric": { "type": "integer", "minimum": 0, "maximum": 16 },
+              "lining": { "type": "integer", "minimum": 0, "maximum": 16 },
+              "interfacing": { "type": "integer", "minimum": 0, "maximum": 16 }
+            }
+          },
+          "seam_allowance": {
+            "$ref": "#/$defs/seamAllowanceSpec"
+          },
+          "geometry": {
+            "type": "object",
+            "required": ["cut_line_svg_path", "grainline", "notches"],
+            "additionalProperties": false,
+            "properties": {
+              "cut_line_svg_path": { "type": "string", "minLength": 5 },
+              "stitch_line_svg_path": { "type": "string" },
+              "fold_lines": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["edge_id", "label"],
+                  "properties": {
+                    "edge_id": { "type": "string" },
+                    "label": { "type": "string" }
+                  }
+                }
+              },
+              "grainline": {
+                "type": "object",
+                "required": ["start", "end", "angle_deg"],
+                "properties": {
+                  "start": { "$ref": "#/$defs/point2D" },
+                  "end": { "$ref": "#/$defs/point2D" },
+                  "angle_deg": { "type": "number" }
+                }
+              },
+              "notches": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["notch_id", "position", "type", "matches_panel_id", "matches_edge_id"],
+                  "properties": {
+                    "notch_id": { "type": "string" },
+                    "position": { "$ref": "#/$defs/point2D" },
+                    "type": { "type": "string", "enum": ["single", "double", "v_cut"] },
+                    "matches_panel_id": { "type": "string" },
+                    "matches_edge_id": { "type": "string" }
+                  }
+                }
+              },
+              "darts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["dart_id", "apex", "leg_a", "leg_b", "intake"],
+                  "properties": {
+                    "dart_id": { "type": "string" },
+                    "apex": { "$ref": "#/$defs/point2D" },
+                    "leg_a": { "$ref": "#/$defs/point2D" },
+                    "leg_b": { "$ref": "#/$defs/point2D" },
+                    "intake": { "type": "number", "minimum": 0 }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sewing_steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["step_number", "phase", "title", "instruction", "panels_involved"],
+        "additionalProperties": false,
+        "properties": {
+          "step_number": { "type": "integer", "minimum": 1 },
+          "phase": {
+            "type": "string",
+            "enum": ["prep_and_cutting", "interfacing_and_marking", "assembly", "closures", "lining", "finishing_and_pressing"]
+          },
+          "title": { "type": "string" },
+          "instruction": { "type": "string" },
+          "why_now": { "type": "string" },
+          "panels_involved": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "seam_allowance_used": { "type": "number", "minimum": 0 },
+          "stitch_type": {
+            "type": "string",
+            "enum": ["straight", "basting", "zigzag", "overlock", "edgestitch", "understitch", "blind_hem"]
+          },
+          "right_sides_together": { "type": "boolean" },
+          "leave_opening_cm": { "type": "number", "minimum": 0 },
+          "pressing": {
+            "type": "object",
+            "required": ["required", "method"],
+            "properties": {
+              "required": { "type": "boolean" },
+              "method": {
+                "type": "string",
+                "enum": ["open_seam", "to_one_side", "tailors_ham", "steam_press", "clapper_set", "none"]
+              },
+              "temperature_notes": { "type": "string" }
+            }
+          },
+          "common_pitfall": {
+            "type": "object",
+            "properties": {
+              "mistake": { "type": "string" },
+              "fix": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "point2D": {
+      "type": "object",
+      "required": ["x", "y"],
+      "additionalProperties": false,
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      }
+    },
+    "seamAllowanceSpec": {
+      "type": "object",
+      "required": ["default_value"],
+      "additionalProperties": false,
+      "properties": {
+        "default_value": { "type": "number", "minimum": 0, "maximum": 5 },
+        "edge_overrides": {
+          "type": "object",
+          "additionalProperties": { "type": "number", "minimum": 0, "maximum": 15 },
+          "description": "מפה של edge_id לערך תוספת תפר שונה (למשל מכפלת או רוכסן)."
+        }
+      }
+    }
+  }
+}
