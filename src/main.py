@@ -8,7 +8,7 @@ DEFAULT_CONFIG = {
     "measurements": {
         "waist_cm": 70.0,
         "hip_cm": 90.0,
-        "skirt_length_cm": 45.0,
+        "skirt_length_cm": 55.0,
         "ease_cm": 0.0,
     },
     "construction": {
@@ -55,6 +55,7 @@ def main() -> None:
 
     payload = {
         "title": cfg.get("title", "Circle Skirt"),
+        "measurements": m,
         "construction": c,
         "panels": [panel] if isinstance(panel, dict) else panel,
     }
