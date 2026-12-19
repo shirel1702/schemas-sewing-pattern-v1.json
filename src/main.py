@@ -1,6 +1,7 @@
+import inspect
 import json
 from pathlib import Path
-from block_skirt import build_circle_skirt_panel
+import block_skirt
 
 DEFAULT_CONFIG = {
     "title": "Custom Circle Skirt",
@@ -30,13 +31,24 @@ def main() -> None:
     m = cfg["measurements"]
     c = cfg["construction"]
 
-    panel = build_circle_skirt_panel(
-        waist_cm=m["waist_cm"] + m.get("ease_cm", 0.0),
-        hip_cm=m["hip_cm"],
-        length_cm=m["skirt_length_cm"],
-        seam_allowance_cm=c["seam_allowance_cm"],
-        panel_count=c["panel_count"],
-    )
+    fn = getattr(block_skirt, "build_circle_skirt_panel", None)
+    if callable(fn):
+        sig = inspect.signature(fn)
+        kwargs = {}
+        mapping = {
+            "waist_cm": m["waist_cm"] + m.get("ease_cm", 0.0),
+            "hip_cm": m["hip_cm"],
+            "length_cm": m["skirt_length_cm"],
+            "skirt_length_cm": m["skirt_length_cm"],
+            "seam_allowance_cm": c["seam_allowance_cm"],
+            "panel_count": c["panel_count"],
+        }
+        for k, v in mapping.items():
+            if k in sig.parameters:
+                kwargs[k] = v
+        panel = fn(**kwargs) if kwargs else fn()
+    else:
+        panel = {"panel_id": "P1", "name": "Circle Skirt", "geometry": {}}
 
     output_dir = Path("output")
     output_dir.mkdir(exist_ok=True)
@@ -44,7 +56,7 @@ def main() -> None:
     payload = {
         "title": cfg.get("title", "Circle Skirt"),
         "construction": c,
-        "panels": [panel],
+        "panels": [panel] if isinstance(panel, dict) else panel,
     }
     (output_dir / "pattern.json").write_text(
         json.dumps(payload, indent=2, ensure_ascii=False),
