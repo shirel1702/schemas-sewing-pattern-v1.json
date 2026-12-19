@@ -1,0 +1,16 @@
+{
+  "garment_type": "circle_skirt",
+  "title": "Custom Circle Skirt",
+  "units": "cm",
+  "measurements": {
+    "waist_cm": 70.0,
+    "hip_cm": 90.0,
+    "skirt_length_cm": 45.0,
+    "ease_cm": 0.0
+  },
+  "construction": {
+    "seam_allowance_cm": 1.5,
+    "panel_count": 4,
+    "has_lining": true
+  }
+}
