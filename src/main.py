@@ -1,8 +1,21 @@
 import inspect
 import json
+import sys
 from pathlib import Path
-import block_skirt
-import block_garments
+
+SRC_DIR = Path(__file__).resolve().parent
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+try:
+    import block_skirt
+except ImportError:
+    block_skirt = None
+
+try:
+    import block_garments
+except ImportError:
+    block_garments = None
 
 DEFAULT_CONFIG = {
     "title": "Custom Circle Skirt",
@@ -42,35 +55,35 @@ def build_panels(cfg: dict) -> list[dict]:
     garment_type = cfg.get("garment_type", "circle_skirt")
     m = cfg["measurements"]
     c = cfg["construction"]
-    waist = m["waist_cm"] + m.get("ease_cm", 0.0)
-    hip = m["hip_cm"]
-    length = m["skirt_length_cm"]
-    sa = c["seam_allowance_cm"]
-    panel_count = c["panel_count"]
+    waist = float(m["waist_cm"]) + float(m.get("ease_cm", 0.0))
+    hip = float(m["hip_cm"])
+    length = float(m["skirt_length_cm"])
+    sa = float(c["seam_allowance_cm"])
+    panel_count = int(c["panel_count"])
 
-    if garment_type == "balloon_skirt":
+    if garment_type == "balloon_skirt" and block_garments is not None:
         panel = block_garments.build_balloon_skirt_panel(
             waist_cm=waist,
             hip_cm=hip,
             length_cm=length,
             seam_allowance_cm=sa,
             panel_count=panel_count,
-            puff_factor=m.get("puff_factor", 1.35),
+            puff_factor=float(m.get("puff_factor", 1.35)),
         )
         return [panel]
 
-    if garment_type == "corset_panel":
+    if garment_type == "corset_panel" and block_garments is not None:
         panel = block_garments.build_corset_panel(
             waist_cm=waist,
             hip_cm=hip,
             length_cm=length,
             seam_allowance_cm=sa,
             panel_count=panel_count,
-            bust_cm=m.get("bust_cm", 75.0),
+            bust_cm=float(m.get("bust_cm", 75.0)),
         )
         return [panel]
 
-    fn = getattr(block_skirt, "build_circle_skirt_panel", None)
+    fn = getattr(block_skirt, "build_circle_skirt_panel", None) if block_skirt else None
     if callable(fn):
         sig = inspect.signature(fn)
         kwargs = {}
