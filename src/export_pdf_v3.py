@@ -133,6 +133,26 @@ def _draw_arc_panel(c: canvas.Canvas, panel: dict, page_w: float, page_h: float)
     draw_sector(r_out_mm, angle_deg, dash=None, rgb=(0.1, 0.2, 0.6), width=1.3)
     draw_sector(r_in_mm, angle_deg, dash=([2, 2], 0), rgb=(0.1, 0.5, 0.2), width=1.0)
 
+    c.saveState()
+    c.setStrokeColorRGB(0.2, 0.2, 0.2)
+    c.setLineWidth(1.0)
+    gl_x = margin + usable_w * 0.65
+    gl_y0 = origin_y + mm(18)
+    gl_y1 = origin_y + mm(58)
+    c.line(gl_x, gl_y0, gl_x, gl_y1)
+    c.line(gl_x - mm(2), gl_y1 - mm(4), gl_x, gl_y1)
+    c.line(gl_x + mm(2), gl_y1 - mm(4), gl_x, gl_y1)
+    c.setFont("Helvetica", 8.5)
+    c.drawString(gl_x + mm(3), (gl_y0 + gl_y1) / 2, "Grainline")
+
+    notch_rad = math.radians(45.0)
+    for r_mm in (r_in_mm, r_out_mm):
+        r_pt = mm(r_mm) * scale
+        nx = origin_x + r_pt * math.cos(notch_rad)
+        ny = origin_y + r_pt * math.sin(notch_rad)
+        c.line(nx - mm(2.5), ny - mm(2.5), nx + mm(2.5), ny + mm(2.5))
+    c.restoreState()
+
     leg_y = margin + mm(4)
     c.setFont("Helvetica", 9)
     c.drawString(margin, leg_y + mm(10), "Red dashed: Cut line (with SA) | Blue: Hem stitch line | Green: Waist line")
