@@ -7,19 +7,17 @@ SRC_DIR = Path(__file__).resolve().parent
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-try:
-    import block_skirt
-except ImportError:
-    block_skirt = None
+import block_skirt
 
 try:
     import block_garments
-except ImportError:
+except Exception as exc:
+    print(f"Warning: block_garments import failed: {exc}")
     block_garments = None
 
 DEFAULT_CONFIG = {
-    "title": "Custom Circle Skirt",
-    "garment_type": "circle_skirt",
+    "title": "Custom Balloon Skirt",
+    "garment_type": "balloon_skirt",
     "measurements": {
         "bust_cm": 75.0,
         "waist_cm": 70.0,
@@ -83,7 +81,7 @@ def build_panels(cfg: dict) -> list[dict]:
         )
         return [panel]
 
-    fn = getattr(block_skirt, "build_circle_skirt_panel", None) if block_skirt else None
+    fn = getattr(block_skirt, "build_circle_skirt_panel", None)
     if callable(fn):
         sig = inspect.signature(fn)
         kwargs = {}
