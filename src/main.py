@@ -15,6 +15,13 @@ except Exception as exc:
     print(f"Warning: block_garments import failed: {exc}")
     block_garments = None
 
+try:
+    from shopping_and_steps import build_shopping_list, build_sewing_steps
+except Exception as exc:
+    print(f"Warning: shopping_and_steps import failed: {exc}")
+    build_shopping_list = None
+    build_sewing_steps = None
+
 DEFAULT_CONFIG = {
     "title": "Custom Balloon Skirt",
     "garment_type": "balloon_skirt",
@@ -105,18 +112,24 @@ def build_panels(cfg: dict) -> list[dict]:
 
 def main() -> None:
     cfg = load_config()
+    garment_type = cfg.get("garment_type", "circle_skirt")
     m = cfg["measurements"]
     c = cfg["construction"]
     panels = build_panels(cfg)
+
+    shopping_list = build_shopping_list(garment_type, m, c) if build_shopping_list else []
+    sewing_steps = build_sewing_steps(garment_type, m, c) if build_sewing_steps else []
 
     output_dir = Path("output")
     output_dir.mkdir(exist_ok=True)
 
     payload = {
         "title": cfg.get("title", "Custom Pattern"),
-        "garment_type": cfg.get("garment_type", "circle_skirt"),
+        "garment_type": garment_type,
         "measurements": m,
         "construction": c,
+        "shopping_list": shopping_list,
+        "sewing_steps": sewing_steps,
         "panels": panels,
     }
     (output_dir / "pattern.json").write_text(
