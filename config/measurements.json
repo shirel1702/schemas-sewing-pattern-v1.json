@@ -1,12 +1,13 @@
 {
-  "garment_type": "circle_skirt",
-  "title": "Custom Circle Skirt",
-  "units": "cm",
+  "title": "Custom Balloon Skirt",
+  "garment_type": "balloon_skirt",
   "measurements": {
+    "bust_cm": 75.0,
     "waist_cm": 70.0,
     "hip_cm": 90.0,
     "skirt_length_cm": 55.0,
-    "ease_cm": 0.0
+    "ease_cm": 0.0,
+    "puff_factor": 1.35
   },
   "construction": {
     "seam_allowance_cm": 1.5,
