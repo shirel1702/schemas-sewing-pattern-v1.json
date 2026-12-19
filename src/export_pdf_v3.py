@@ -3,6 +3,7 @@ import math
 from pathlib import Path
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
+from tile_a4 import compute_a4_grid
 
 MM_TO_PT = 72.0 / 25.4
 
@@ -75,7 +76,6 @@ def _draw_arc_panel(c: canvas.Canvas, panel: dict, page_w: float, page_h: float)
     usable_w = page_w - 2 * margin
     usable_h = page_h - mm(75)
 
-    # ניסיון לחלץ רדיוסים מתוך מחרוזת ה-SVG path אם קיימת, אחרת ברירת מחדל לקנה מידה
     stitch_path = panel.get("geometry", {}).get("stitch_line_svg_path", "")
     sa_cm = panel.get("seam_allowance", {}).get("default_value", 1.5)
 
@@ -83,7 +83,6 @@ def _draw_arc_panel(c: canvas.Canvas, panel: dict, page_w: float, page_h: float)
     r_out_mm = 115.0
     angle_deg = 90.0
 
-    # אם יש ערכי A r r ב-path, ננסה לקרוא אותם
     tokens = stitch_path.replace(",", " ").split()
     radii = []
     for i, t in enumerate(tokens):
@@ -103,7 +102,6 @@ def _draw_arc_panel(c: canvas.Canvas, panel: dict, page_w: float, page_h: float)
     origin_x = margin
     origin_y = page_h - mm(55) - usable_h
 
-    # מסגרת קנה מידה
     c.setStrokeColorRGB(0.7, 0.7, 0.7)
     c.setLineWidth(0.75)
     c.rect(margin, origin_y, usable_w, usable_h)
@@ -115,7 +113,7 @@ def _draw_arc_panel(c: canvas.Canvas, panel: dict, page_w: float, page_h: float)
     c.drawString(
         margin,
         page_h - mm(29),
-        f"Scale factor: {scale*100:.1f}% (overview fit; full-scale A4 tiling comes next) | SA: {sa_cm} cm",
+        f"Scale factor: {scale*100:.1f}% (overview fit) | SA: {sa_cm} cm",
     )
 
     def draw_sector(radius_mm: float, deg: float, dash=None, rgb=(0, 0, 0), width=1.2):
@@ -125,22 +123,16 @@ def _draw_arc_panel(c: canvas.Canvas, panel: dict, page_w: float, page_h: float)
         if dash:
             c.setDash(*dash)
         r_pt = mm(radius_mm) * scale
-        # ציור קשת ב-ReportLab (זוויות במעלות נגד כיוון השעון)
         c.arc(origin_x - r_pt, origin_y - r_pt, origin_x + r_pt, origin_y + r_pt, 0, deg)
-        # קווי רדיוס בקצוות
         rad = math.radians(deg)
         c.line(origin_x, origin_y, origin_x + r_pt, origin_y)
         c.line(origin_x, origin_y, origin_x + r_pt * math.cos(rad), origin_y + r_pt * math.sin(rad))
         c.restoreState()
 
-    # קו גזירה חיצוני (מקווקו)
     draw_sector(r_out_mm + sa_mm, angle_deg, dash=([4, 3], 0), rgb=(0.8, 0.2, 0.2), width=1.1)
-    # קו תפר חיצוני
     draw_sector(r_out_mm, angle_deg, dash=None, rgb=(0.1, 0.2, 0.6), width=1.3)
-    # קו תפר מותן פנימי
     draw_sector(r_in_mm, angle_deg, dash=([2, 2], 0), rgb=(0.1, 0.5, 0.2), width=1.0)
 
-    # מקרא קצר
     leg_y = margin + mm(4)
     c.setFont("Helvetica", 9)
     c.drawString(margin, leg_y + mm(10), "Red dashed: Cut line (with SA) | Blue: Hem stitch line | Green: Waist line")
@@ -175,7 +167,36 @@ def export_pattern_pdf(
         _draw_arc_panel(c, panel, page_w, page_h)
         c.showPage()
 
-    # עמוד 3: שלבי תפירה מפורטים
+    # עמוד 3: מפת הדבקה A4
+    grid = compute_a4_grid(width_mm=600.0, height_mm=600.0, overlap_mm=15.0, margin_mm=10.0)
+    c.setFont("Helvetica-Bold", 14)
+    c.drawString(mm(16), page_h - mm(22), "A4 Tiling Map (1.5 cm overlap)")
+    c.setFont("Helvetica", 10.5)
+    c.drawString(
+        mm(16),
+        page_h - mm(31),
+        f"Grid: {grid['rows']} rows x {grid['cols']} cols = {grid['total_pages']} pages (margin {grid['margin_mm']} mm)",
+    )
+
+    cell_w = mm(26)
+    cell_h = mm(34)
+    start_x = mm(16)
+    start_y = page_h - mm(52)
+
+    for tile in grid["tiles"]:
+        x = start_x + (tile["col"] - 1) * cell_w
+        y = start_y - tile["row"] * cell_h
+        c.setStrokeColorRGB(0.2, 0.2, 0.2)
+        c.setLineWidth(0.9)
+        c.rect(x, y, cell_w, cell_h)
+        c.setFont("Helvetica-Bold", 9)
+        c.drawString(x + mm(2), y + cell_h - mm(8), tile["label"])
+        c.setFont("Helvetica", 7.5)
+        c.drawString(x + mm(2), y + mm(4), f"{int(tile['x0_mm'])}-{int(tile['x1_mm'])}mm")
+
+    c.showPage()
+
+    # עמוד 4: שלבי תפירה מפורטים
     steps = data.get("sewing_steps") or _default_skirt_steps(data)
     margin = mm(16)
     y = page_h - mm(22)
