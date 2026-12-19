@@ -1,0 +1,1 @@
+# schemas-sewing-pattern-v1.json
