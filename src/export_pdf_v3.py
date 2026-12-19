@@ -167,11 +167,19 @@ def export_pattern_pdf(
     page_w, page_h = A4
     c = canvas.Canvas(out_path, pagesize=A4)
 
-    # עמוד 1: כיול 10x10 ס"מ
+    # עמוד 1: כיול 10x10 ס"מ + מידות הגזרה
     c.setFont("Helvetica-Bold", 14)
     c.drawString(mm(20), page_h - mm(25), "Calibration Page - Print at 100% / Actual Size")
     c.setFont("Helvetica", 11)
     c.drawString(mm(20), page_h - mm(33), f"Pattern: {data.get('title', 'Pattern')}")
+    m = data.get("measurements", {})
+    sa_val = data.get("construction", {}).get("seam_allowance_cm", "-")
+    c.setFont("Helvetica", 10)
+    c.drawString(
+        mm(20),
+        page_h - mm(41),
+        f"Waist: {m.get('waist_cm', '-')} cm | Hip: {m.get('hip_cm', '-')} cm | Length: {m.get('skirt_length_cm', '-')} cm | SA: {sa_val} cm",
+    )
     c.setLineWidth(1.5)
     c.rect(mm(20), page_h - mm(140), mm(100), mm(100))
     c.setFont("Helvetica", 10)
