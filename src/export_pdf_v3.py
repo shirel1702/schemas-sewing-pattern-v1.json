@@ -132,7 +132,7 @@ def load_pattern_data() -> dict:
     }
 
 
-def build_panel_points_cm(part_key: str, m: dict, c: dict) -> list[tuple[float, float]]:
+def build_panel_geometry_cm(part_key: str, m: dict, c: dict) -> dict:
     bust = float(m.get("bust_cm", 81))
     waist = float(m.get("waist_cm", 70))
     hip = float(m.get("hip_cm", 90))
@@ -141,56 +141,80 @@ def build_panel_points_cm(part_key: str, m: dict, c: dict) -> list[tuple[float, 
     panels = max(int(c.get("panel_count", 6)), 2)
 
     ref = max(bust, waist, hip) + ease
-    panel_w = max(ref / panels, 14.0)
-    dart_in = max((bust - waist) * 0.08, 0.4)
+    panel_w = max(ref / panels, 16.0)
+    dart_depth = max(min((bust - waist) * 0.14, 3.2), 0.8)
 
     if part_key == "sleeve":
-        w = max(bust * 0.36, 26.0)
-        h = max(length * 0.90, 32.0)
-        pts = [(0.0, h * 0.72)]
-        for i in range(1, 9):
-            t = i / 8.0
-            pts.append((t * w, h * 0.72 + math.sin(t * math.pi) * (h * 0.28)))
-        pts.append((w * 0.84, 0.0))
-        pts.append((w * 0.16, 0.0))
-        return pts
+        w = max(bust * 0.42, 30.0)
+        h = max(length * 0.92, 36.0)
+        pts = [(0.0, h * 0.70)]
+        for i in range(1, 13):
+            t = i / 12.0
+            x = t * w
+            y = h * 0.70 + math.sin(t * math.pi) * (h * 0.30)
+            pts.append((x, y))
+        pts.append((w * 0.82, 0.0))
+        pts.append((w * 0.18, 0.0))
+        return {"outline": pts, "darts": []}
 
     if "collar" in part_key or part_key == "waistband":
-        w = max(waist * 0.55, 34.0)
-        h = 8.5
-        return [(0.0, 0.0), (w, 0.0), (w * 1.04, h), (-w * 0.04, h)]
+        w = max(waist * 0.65, 38.0)
+        h = 9.5
+        pts = []
+        for i in range(9):
+            t = i / 8.0
+            pts.append((t * w, math.sin(t * math.pi) * 1.4))
+        for i in range(8, -1, -1):
+            t = i / 8.0
+            pts.append((t * w, h + math.sin(t * math.pi) * 2.0))
+        return {"outline": pts, "darts": []}
 
     if part_key == "rib_cuff_band":
-        w = max(waist * 0.32, 20.0)
-        h = 10.0
-        return [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)]
+        w = max(waist * 0.36, 22.0)
+        h = 10.5
+        return {"outline": [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)], "darts": []}
 
     if "skirt" in part_key:
-        top_w = max(panel_w * 0.7, 14.0)
-        bot_w = max(panel_w * 1.45, 24.0)
-        h = max(length, 30.0)
-        offset = (bot_w - top_w) / 2.0
-        pts = [(offset, h), (offset + top_w, h), (bot_w, 0.0)]
-        for i in range(7, -1, -1):
-            t = i / 7.0
-            pts.append((t * bot_w, math.sin(t * math.pi) * 1.8))
-        return pts
+        top_w = max(panel_w * 0.78, 16.0)
+        bot_w = max(panel_w * 1.55, 28.0)
+        h = max(length, 32.0)
+        off = (bot_w - top_w) / 2.0
+        pts = [(off, h), (off + top_w, h), (bot_w, 0.0)]
+        for i in range(8, -1, -1):
+            t = i / 8.0
+            pts.append((t * bot_w, math.sin(t * math.pi) * 2.2))
+        return {"outline": pts, "darts": []}
 
     if part_key in ("fitted_blazer", "corset_panel"):
-        h = min(max(length, 34.0), 75.0)
+        h = min(max(length, 38.0), 72.0)
+        w = max(panel_w * 1.28, 22.0)
+        neck_w = w * 0.34
+        shoulder_drop = h * 0.07
+        armhole_y = h * 0.73
         waist_y = h * 0.48
-        return [
-            (0.0, h),
-            (panel_w, h),
-            (panel_w - dart_in, waist_y),
-            (panel_w * 1.04, 0.0),
-            (-panel_w * 0.04, 0.0),
-            (dart_in, waist_y),
-        ]
+        hip_flare = w * 0.07
 
-    w = max(panel_w * 0.55, 10.0)
-    h = min(max(length * 0.65, 16.0), 65.0)
-    return [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)]
+        pts = [
+            (0.0, h),
+            (neck_w, h - 1.2),
+            (w * 0.86, h - shoulder_drop),
+            (w * 0.96, armhole_y + (h - armhole_y) * 0.45),
+            (w * 0.74, armhole_y),
+            (w * 0.70, waist_y),
+            (w + hip_flare, 0.0),
+            (0.0, 0.0),
+        ]
+        dart = [
+            (w * 0.42, h * 0.62),
+            (w * 0.42 - dart_depth * 0.6, waist_y),
+            (w * 0.42, waist_y - h * 0.16),
+            (w * 0.42 + dart_depth * 0.6, waist_y),
+        ]
+        return {"outline": pts, "darts": [dart]}
+
+    w = max(panel_w * 0.58, 12.0)
+    h = min(max(length * 0.70, 18.0), 62.0)
+    return {"outline": [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)], "darts": []}
 
 
 def draw_calibration_page(c: canvas.Canvas, data: dict, font_name: str, total_pages: int) -> None:
@@ -244,10 +268,10 @@ def draw_stitch_guide_header(
     w, h = A4
     part_he = HEBREW_PART_LABELS.get(part_key, part_key)
 
-    up_txt = f"שורה {row_idx - 1}, עמודה {col_idx}" if row_idx > 1 else "קצה עליון"
-    dn_txt = f"שורה {row_idx + 1}, עמודה {col_idx}" if row_idx < rows else "קצה תחתון"
-    lt_txt = f"עמודה {col_idx - 1}" if col_idx > 1 else "שול שמאל"
-    rt_txt = f"עמודה {col_idx + 1}" if col_idx < cols else "שול ימין"
+    up_txt = f"R{row_idx - 1}-C{col_idx}" if row_idx > 1 else "קצה עליון"
+    dn_txt = f"R{row_idx + 1}-C{col_idx}" if row_idx < rows else "קצה תחתון"
+    right_txt = f"R{row_idx}-C{col_idx - 1}" if col_idx > 1 else "שול ימין"
+    left_txt = f"R{row_idx}-C{col_idx + 1}" if col_idx < cols else "שול שמאל"
 
     c.saveState()
     c.setStrokeColor(HexColor("#334155"))
@@ -265,7 +289,7 @@ def draw_stitch_guide_header(
     c.drawRightString(
         w - 34 * mm,
         h - 24 * mm,
-        heb_text(f"למעלה: {up_txt} | למטה: {dn_txt} | ימין: {rt_txt} | שמאל: {lt_txt}", font_name),
+        heb_text(f"למעלה: {up_txt} | למטה: {dn_txt} | ימין: {right_txt} | שמאל: {left_txt}", font_name),
     )
 
     map_x = 16 * mm
@@ -291,39 +315,81 @@ def draw_stitch_guide_header(
     c.restoreState()
 
 
-def draw_panel_tile(
-    c: canvas.Canvas,
-    points_cm: list[tuple[float, float]],
+def compute_tile_bounds(
+    outline_cm: list[tuple[float, float]],
+    work_w: float,
+    work_h: float,
+    rows: int,
+    cols: int,
+    scale_pt_per_cm: float,
+    sa_cm: float,
+) -> tuple[float, float, float, float, float, float]:
+    min_x = min(p[0] for p in outline_cm)
+    max_x = max(p[0] for p in outline_cm)
+    min_y = min(p[1] for p in outline_cm)
+    max_y = max(p[1] for p in outline_cm)
+
+    pad_cm = max(sa_cm, 1.5) + 1.0
+    total_w_pt = (max_x - min_x + 2 * pad_cm) * scale_pt_per_cm
+    total_h_pt = (max_y - min_y + 2 * pad_cm) * scale_pt_per_cm
+
+    overlap_pt = 10 * mm
+    step_x = max(work_w - overlap_pt, work_w * 0.75)
+    step_y = max(work_h - overlap_pt, work_h * 0.75)
+
+    origin_x = (work_w * cols - total_w_pt) / 2.0 if total_w_pt < work_w * cols else 0.0
+    origin_y = (work_h * rows - total_h_pt) / 2.0 if total_h_pt < work_h * rows else 0.0
+    return min_x, min_y, pad_cm, origin_x, origin_y, (step_x, step_y)
+
+
+def tile_intersects_geometry(
+    geom: dict,
     work_x: float,
     work_y: float,
     work_w: float,
     work_h: float,
     row_idx: int,
     col_idx: int,
-    rows: int,
-    cols: int,
+    scale_pt_per_cm: float,
+    sa_cm: float,
+    grid_meta: tuple[float, float, float, float, float, tuple[float, float]],
+) -> bool:
+    outline = geom["outline"]
+    min_x, min_y, pad_cm, origin_x, origin_y, (step_x, step_y) = grid_meta
+    tile_ox = work_x + origin_x - (col_idx - 1) * step_x
+    tile_oy = work_y + origin_y - (row_idx - 1) * step_y
+
+    xs = [tile_ox + (x - min_x + pad_cm) * scale_pt_per_cm for x, _ in outline]
+    ys = [tile_oy + (y - min_y + pad_cm) * scale_pt_per_cm for _, y in outline]
+    pad_sa = (sa_cm + 0.5) * scale_pt_per_cm
+    return (
+        max(xs) + pad_sa >= work_x
+        and min(xs) - pad_sa <= work_x + work_w
+        and max(ys) + pad_sa >= work_y
+        and min(ys) - pad_sa <= work_y + work_h
+    )
+
+
+def draw_panel_tile(
+    c: canvas.Canvas,
+    geom: dict,
+    work_x: float,
+    work_y: float,
+    work_w: float,
+    work_h: float,
+    row_idx: int,
+    col_idx: int,
     scale_pt_per_cm: float,
     sa_cm: float,
     font_name: str,
+    grid_meta: tuple[float, float, float, float, float, tuple[float, float]],
 ) -> None:
-    if len(points_cm) < 3:
-        return
+    outline = geom["outline"]
+    darts = geom.get("darts") or []
+    min_x, min_y, pad_cm, origin_x, origin_y, (step_x, step_y) = grid_meta
 
-    min_x = min(p[0] for p in points_cm)
-    max_x = max(p[0] for p in points_cm)
-    min_y = min(p[1] for p in points_cm)
-    max_y = max(p[1] for p in points_cm)
-
-    pad_cm = max(sa_cm, 1.5) + 1.0
-    span_w_pt = (max_x - min_x + 2 * pad_cm) * scale_pt_per_cm
-    span_h_pt = (max_y - min_y + 2 * pad_cm) * scale_pt_per_cm
-
-    overlap_pt = 12 * mm
-    step_x = max(work_w - overlap_pt, work_w * 0.7)
-    step_y = max(work_h - overlap_pt, work_h * 0.7)
-
-    grid_ox = work_x + (work_w - min(span_w_pt, work_w)) / 2.0 - (col_idx - 1) * step_x
-    grid_oy = work_y + (work_h - min(span_h_pt, work_h)) / 2.0 - (rows - row_idx) * step_y
+    tile_ox = work_x + origin_x - (col_idx - 1) * step_x
+    tile_oy = work_y + origin_y - (row_idx - 1) * step_y
 
     c.saveState()
     clip = c.beginPath()
@@ -332,14 +398,14 @@ def draw_panel_tile(
 
     def to_pt(x_cm: float, y_cm: float) -> tuple[float, float]:
         return (
-            grid_ox + (x_cm - min_x + pad_cm) * scale_pt_per_cm,
-            grid_oy + (y_cm - min_y + pad_cm) * scale_pt_per_cm,
+            tile_ox + (x_cm - min_x + pad_cm) * scale_pt_per_cm,
+            tile_oy + (y_cm - min_y + pad_cm) * scale_pt_per_cm,
         )
 
     path = c.beginPath()
-    x0, y0 = to_pt(*points_cm[0])
+    x0, y0 = to_pt(*outline[0])
     path.moveTo(x0, y0)
-    for pt in points_cm[1:]:
+    for pt in outline[1:]:
         px, py = to_pt(*pt)
         path.lineTo(px, py)
     path.close()
@@ -348,15 +414,13 @@ def draw_panel_tile(
     c.drawPath(path, stroke=1, fill=0)
 
     if sa_cm > 0:
-        cx = sum(p[0] for p in points_cm) / len(points_cm)
-        cy = sum(p[1] for p in points_cm) / len(points_cm)
+        cx = sum(p[0] for p in outline) / len(outline)
+        cy = sum(p[1] for p in outline) / len(outline)
         sa_path = c.beginPath()
-        for i, (x, y) in enumerate(points_cm):
+        for i, (x, y) in enumerate(outline):
             dx, dy = x - cx, y - cy
             dist = math.hypot(dx, dy) or 1.0
-            sx = x + (dx / dist) * sa_cm
-            sy = y + (dy / dist) * sa_cm
-            px, py = to_pt(sx, sy)
+            px, py = to_pt(x + (dx / dist) * sa_cm, y + (dy / dist) * sa_cm)
             if i == 0:
                 sa_path.moveTo(px, py)
             else:
@@ -368,15 +432,33 @@ def draw_panel_tile(
         c.drawPath(sa_path, stroke=1, fill=0)
         c.setDash()
 
+    for dart in darts:
+        if len(dart) >= 3:
+            dpath = c.beginPath()
+            dx0, dy0 = to_pt(*dart[0])
+            dpath.moveTo(dx0, dy0)
+            for pt in dart[1:]:
+                px, py = to_pt(*pt)
+                dpath.lineTo(px, py)
+            dpath.close()
+            c.setDash(2, 2)
+            c.setStrokeColor(HexColor("#DC2626"))
+            c.setLineWidth(1.1)
+            c.drawPath(dpath, stroke=1, fill=0)
+            c.setDash()
+
+    max_x = max(p[0] for p in outline)
+    max_y = max(p[1] for p in outline)
     gcx, gcy = to_pt((min_x + max_x) / 2.0, (min_y + max_y) / 2.0)
-    arrow_len = min((max_y - min_y) * scale_pt_per_cm * 0.35, 65)
-    c.setStrokeColor(HexColor("#475569"))
-    c.setLineWidth(1.1)
-    c.line(gcx, gcy - arrow_len / 2, gcx, gcy + arrow_len / 2)
-    c.line(gcx - 4, gcy + arrow_len / 2 - 7, gcx, gcy + arrow_len / 2)
-    c.line(gcx + 4, gcy + arrow_len / 2 - 7, gcx, gcy + arrow_len / 2)
-    c.setFont(font_name, 8)
-    c.drawRightString(gcx + 28, gcy - arrow_len / 2 - 12, heb_text("כיוון חוט", font_name))
+    arrow_len = min((max_y - min_y) * scale_pt_per_cm * 0.30, 55)
+    if arrow_len > 16:
+        c.setStrokeColor(HexColor("#475569"))
+        c.setLineWidth(1.1)
+        c.line(gcx, gcy - arrow_len / 2, gcx, gcy + arrow_len / 2)
+        c.line(gcx - 4, gcy + arrow_len / 2 - 7, gcx, gcy + arrow_len / 2)
+        c.line(gcx + 4, gcy + arrow_len / 2 - 7, gcx, gcy + arrow_len / 2)
+        c.setFont(font_name, 8)
+        c.drawRightString(gcx + 28, gcy - arrow_len / 2 - 12, heb_text("כיוון חוט", font_name))
 
     c.restoreState()
 
@@ -395,54 +477,51 @@ def main() -> None:
         parts = ["fitted_blazer", "sleeve", "front_facing"]
 
     rows, cols = 2, 2
-    total_pages = 1 + len(parts) * (rows * cols) + 1
-
-    c = canvas.Canvas(str(OUTPUT_PDF), pagesize=A4)
-    draw_calibration_page(c, data, font_name, total_pages)
-
-    page_num = 2
     w, h = A4
     work_x = 18 * mm
     work_y = 18 * mm
     work_w = w - 36 * mm
     work_h = h - 58 * mm
 
+    prepared = []
     for part_key in parts:
-        pts_cm = build_panel_points_cm(part_key, m, c_cfg)
-        min_x = min(p[0] for p in pts_cm)
-        max_x = max(p[0] for p in pts_cm)
-        min_y = min(p[1] for p in pts_cm)
-        max_y = max(p[1] for p in pts_cm)
-
+        geom = build_panel_geometry_cm(part_key, m, c_cfg)
+        outline = geom["outline"]
+        min_x = min(p[0] for p in outline)
+        max_x = max(p[0] for p in outline)
+        min_y = min(p[1] for p in outline)
+        max_y = max(p[1] for p in outline)
         pad_cm = max(sa_cm, 1.5) + 1.0
         span_w_cm = max(max_x - min_x + 2 * pad_cm, 1.0)
         span_h_cm = max(max_y - min_y + 2 * pad_cm, 1.0)
 
-        # התאמה לרשת 2x2 עם שמירה על יחס קנה-מידה עקבי לכל חלק
-        scale_w = (work_w * cols * 0.96) / span_w_cm
-        scale_h = (work_h * rows * 0.96) / span_h_cm
-        scale_pt_per_cm = min(scale_w, scale_h, PT_PER_CM)
+        scale_w = (work_w * cols * 0.92) / span_w_cm
+        scale_h = (work_h * rows * 0.92) / span_h_cm
+        scale_pt_per_cm = min(scale_w, scale_h, PT_PER_CM * 0.65)
+        grid_meta = compute_tile_bounds(outline, work_w, work_h, rows, cols, scale_pt_per_cm, sa_cm)
 
-        for r in range(1, rows + 1):
-            for col in range(1, cols + 1):
-                draw_stitch_guide_header(c, page_num, total_pages, r, col, rows, cols, part_key, font_name)
-                draw_panel_tile(
-                    c,
-                    pts_cm,
-                    work_x,
-                    work_y,
-                    work_w,
-                    work_h,
-                    r,
-                    col,
-                    rows,
-                    cols,
-                    scale_pt_per_cm,
-                    sa_cm,
-                    font_name,
-                )
-                c.showPage()
-                page_num += 1
+        active_tiles = [
+            (r, col)
+            for r in range(1, rows + 1)
+            for col in range(1, cols + 1)
+            if tile_intersects_geometry(geom, work_x, work_y, work_w, work_h, r, col, scale_pt_per_cm, sa_cm, grid_meta)
+        ]
+        if not active_tiles:
+            active_tiles = [(1, 1)]
+        prepared.append((part_key, geom, scale_pt_per_cm, grid_meta, active_tiles))
+
+    total_pages = 1 + sum(len(x[4]) for x in prepared) + 1
+
+    c = canvas.Canvas(str(OUTPUT_PDF), pagesize=A4)
+    draw_calibration_page(c, data, font_name, total_pages)
+
+    page_num = 2
+    for part_key, geom, scale_pt_per_cm, grid_meta, active_tiles in prepared:
+        for r, col in active_tiles:
+            draw_stitch_guide_header(c, page_num, total_pages, r, col, rows, cols, part_key, font_name)
+            draw_panel_tile(c, geom, work_x, work_y, work_w, work_h, r, col, scale_pt_per_cm, sa_cm, font_name, grid_meta)
+            c.showPage()
+            page_num += 1
 
     c.setFont(font_name, 13)
     c.drawRightString(w - 20 * mm, h - 25 * mm, heb_text("מפרט גזרה וחלקים", font_name))
