@@ -248,4 +248,39 @@ def main() -> None:
     sewing_steps = build_sewing_steps(garment_type, m, c) if build_sewing_steps else []
 
     ref_circ = max(
-        _num(m, ["bust_cm", "chest_cm"],
+        _num(m, ["bust_cm", "chest_cm"], 0.0),
+        _num(m, ["waist_cm"], 0.0),
+        _num(m, ["hip_cm"], 0.0),
+        1.0,
+    )
+    grading_meta = {
+        "reference_circumference_cm": round(ref_circ, 1),
+        "panel_count_resolved": len(panels),
+        "blocks_used": interpreted.get("blocks", []),
+        "extras_used": interpreted.get("extras", []),
+    }
+
+    output_dir = Path("output")
+    output_dir.mkdir(exist_ok=True)
+
+    payload = {
+        "title": interpreted.get("title") or cfg.get("title", "Custom Pattern"),
+        "prompt": prompt,
+        "garment_type": garment_type,
+        "blocks": interpreted.get("blocks", []),
+        "extras": interpreted.get("extras", []),
+        "grading_meta": grading_meta,
+        "measurements": m,
+        "construction": c,
+        "shopping_list": shopping_list,
+        "sewing_steps": sewing_steps,
+        "panels": panels,
+    }
+    (output_dir / "pattern.json").write_text(
+        json.dumps(payload, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+
+if __name__ == "__main__":
+    main()
