@@ -20,7 +20,7 @@ OUTPUT_SVG = Path("output/pattern_master.svg")
 PT_PER_CM = 28.3464567
 
 HEBREW_PART_LABELS = {
-    "bomber_front": "חזית בומבר (עם פנס ורוכסן)",
+    "bomber_front": "חזית בומבר (עם רוכסן)",
     "bomber_back": "גב בומבר",
     "fitted_blazer": "גוף ג'קט / בומבר (חזית + גב)",
     "bomber_collar": "צווארון בומבר",
@@ -156,7 +156,7 @@ def load_pattern_data() -> dict:
         "measurements": cfg.get("measurements")
         or {"bust_cm": 81, "waist_cm": 70, "hip_cm": 90, "length_cm": 58, "ease_cm": 6.0},
         "construction": cfg.get("construction")
-        or {"seam_allowance_cm": 1.5, "has_lining": True},
+        or {"seam_allowance_cm": 1.5, "has_lining": True, "has_waist_dart": False},
     }
 
 
@@ -248,16 +248,19 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         )
         outline.extend([(0.0, 0.0), (0.0, h - neck_drop)])
 
-        # מתפר מותן קצר וממוקם (מ-14% עד 36% גובה)
-        dart_x = w * 0.34
-        dart_base_y = h * 0.14
-        dart_apex_y = h * 0.36
-        dart_lines = [
-            [(dart_x - 0.9, dart_base_y), (dart_x, dart_apex_y)],
-            [(dart_x + 0.9, dart_base_y), (dart_x, dart_apex_y)],
-            [(dart_x, dart_base_y), (dart_x, dart_apex_y)],
-        ]
-        dart_apex = (dart_x, dart_apex_y)
+        # מתפר מותן אמיתי (יורד עד המכפלת 0.0) מופעל רק אם הוגדר במפורש ב-JSON
+        dart_lines = []
+        dart_apex = None
+        if bool(c.get("has_waist_dart", False)):
+            dart_x = w * 0.34
+            dart_apex_y = h * 0.43
+            dart_lines = [
+                [(dart_x - 1.1, 0.0), (dart_x, dart_apex_y)],
+                [(dart_x + 1.1, 0.0), (dart_x, dart_apex_y)],
+                [(dart_x, 0.0), (dart_x, dart_apex_y)],
+            ]
+            dart_apex = (dart_x, dart_apex_y)
+
         notches = [
             ((w * 0.85, armhole_y + 5.5), "פיק שרוול", 1, "right"),
             ((quarter_waist + 1.4, waist_y), "פיק מותן", 1, "right"),
@@ -267,7 +270,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
             "outline": outline,
             "dart_lines": dart_lines,
             "dart_apex": dart_apex,
-            "grain_x": w * 0.62,
+            "grain_x": w * 0.55,
             "notches": notches,
             "spec": spec,
         }
@@ -399,7 +402,6 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
 def compute_sa_polylines(
     outline: list[tuple[float, float]], sa_cm: float, fold_side: str | None
 ) -> list[list[tuple[float, float]]]:
-    """מחזיר קווי SA מדויקים עם חיתוך נקי של צלע הכפל בלבד."""
     if sa_cm <= 0 or len(outline) < 4:
         return []
     poly = Polygon(outline)
@@ -617,8 +619,12 @@ def draw_header_and_overlap(
     c.restoreState()
 
 
-def _in_work_area(x: float, y: float, work_x: float, work_y: float, work_w: float, work_h: float, pad: float = 4.0) -> bool:
-    return (work_x + pad <= x <= work_x + work_w - pad) and (work_y + pad <= y <= work_y + work_h - pad)
+def _in_work_area(
+    x: float, y: float, work_x: float, work_y: float, work_w: float, work_h: float, pad: float = 4.0
+) -> bool:
+    return (work_x + pad <= x <= work_x + work_w - pad) and (
+        work_y + pad <= y <= work_y + work_h - pad
+    )
 
 
 def draw_blueprint_tile(
@@ -668,7 +674,6 @@ def draw_blueprint_tile(
     clip.rect(work_x, work_y, work_w, work_h)
     c.clipPath(clip, stroke=0)
 
-    # קו גזירה / תפירה ראשי
     path = c.beginPath()
     path.moveTo(*to_pt(*outline[0]))
     for pt in outline[1:]:
@@ -677,7 +682,6 @@ def draw_blueprint_tile(
     c.setLineWidth(1.8)
     c.drawPath(path, stroke=1, fill=0)
 
-    # SA רציף עם פינות שפיציות (mitre)
     c.saveState()
     c.setDash([5, 3], 0)
     c.setStrokeColor(HexColor("#2563EB"))
@@ -690,7 +694,6 @@ def draw_blueprint_tile(
         c.drawPath(spath, stroke=1, fill=0)
     c.restoreState()
 
-    # כפל בד (עוקב אחרי קו הכפל בפועל)
     if spec.get("fold") and fold_side:
         c.saveState()
         c.setStrokeColor(HexColor("#0D9488"))
@@ -732,7 +735,7 @@ def draw_blueprint_tile(
                 c.drawString(p_a[0] + 6.0, mid_y, heb_text("כפל בד", font_name))
         c.restoreState()
 
-    # מתפר מותן קצר וממוקם (אדום)
+    # מתפר מותן אמיתי (אם מופעל)
     dart_lines = geom.get("dart_lines") or []
     if len(dart_lines) >= 2:
         c.saveState()
@@ -742,16 +745,19 @@ def draw_blueprint_tile(
         leg_b1, leg_b2 = to_pt(*dart_lines[1][0]), to_pt(*dart_lines[1][1])
         c.line(leg_a1[0], leg_a1[1], leg_a2[0], leg_a2[1])
         c.line(leg_b1[0], leg_b1[1], leg_b2[0], leg_b2[1])
-        c.line(leg_a1[0], leg_a1[1], leg_b1[0], leg_b1[1])
         if len(dart_lines) >= 3:
             c.setDash([3, 2], 0)
             c.setLineWidth(0.9)
             m1, m2 = to_pt(*dart_lines[2][0]), to_pt(*dart_lines[2][1])
             c.line(m1[0], m1[1], m2[0], m2[1])
             c.setDash()
+        apex = geom.get("dart_apex")
+        if apex:
+            ap_x, ap_y = to_pt(*apex)
+            c.setFillColor(HexColor("#DC2626"))
+            c.circle(ap_x, ap_y, 2.0, stroke=0, fill=1)
         c.restoreState()
 
-    # פיקים צמודים לקו המתאר בלבד (בלי להדביק תוויות יתומות לאריח אחר)
     c.setStrokeColor(HexColor("#0F172A"))
     c.setFillColor(HexColor("#0F172A"))
     c.setFont(font_name, 7.0)
@@ -777,21 +783,30 @@ def draw_blueprint_tile(
                 c.line(pe[0] + off, pe[1], pe[0] + off + dx, pe[1] + dy)
 
         lbl = heb_text(note_lbl, font_name)
-        if side == "left" and _in_work_area(pe[0] + tick + 34, pe[1], work_x, work_y, work_w, work_h, 6):
+        if side == "left" and _in_work_area(
+            pe[0] + tick + 34, pe[1], work_x, work_y, work_w, work_h, 6
+        ):
             c.drawString(pe[0] + tick + 4.0, pe[1] - 2.0, lbl)
-        elif side == "right" and _in_work_area(pe[0] - tick - 34, pe[1], work_x, work_y, work_w, work_h, 6):
+        elif side == "right" and _in_work_area(
+            pe[0] - tick - 34, pe[1], work_x, work_y, work_w, work_h, 6
+        ):
             c.drawRightString(pe[0] - tick - 4.0, pe[1] - 2.0, lbl)
-        elif side == "bottom" and _in_work_area(pe[0], pe[1] + tick + 14, work_x, work_y, work_w, work_h, 8):
+        elif side == "bottom" and _in_work_area(
+            pe[0], pe[1] + tick + 14, work_x, work_y, work_w, work_h, 8
+        ):
             c.drawCentredString(pe[0], pe[1] + tick + 12.0, lbl)
-        elif side == "top" and _in_work_area(pe[0], pe[1] - tick - 12, work_x, work_y, work_w, work_h, 8):
+        elif side == "top" and _in_work_area(
+            pe[0], pe[1] - tick - 12, work_x, work_y, work_w, work_h, 8
+        ):
             c.drawCentredString(pe[0], pe[1] - tick - 11.0, lbl)
 
-    # חץ כיוון בד (מחוץ למסלול הפנס)
     grain_x_cm = geom.get("grain_x", (min_x + max_x) * 0.5)
     g_x = to_pt(grain_x_cm, 0.0)[0]
     g_y1 = to_pt(0.0, min_y + (max_y - min_y) * 0.42)[1]
     g_y2 = to_pt(0.0, min_y + (max_y - min_y) * 0.68)[1]
-    if g_y2 - g_y1 > 28 and _in_work_area(g_x, (g_y1 + g_y2) * 0.5, work_x, work_y, work_w, work_h, 14):
+    if g_y2 - g_y1 > 28 and _in_work_area(
+        g_x, (g_y1 + g_y2) * 0.5, work_x, work_y, work_w, work_h, 14
+    ):
         c.saveState()
         c.setStrokeColor(HexColor("#475569"))
         c.setFillColor(HexColor("#475569"))
@@ -803,7 +818,6 @@ def draw_blueprint_tile(
         c.drawCentredString(g_x, (g_y1 + g_y2) * 0.5 + 4.0, heb_text("כיוון בד", font_name))
         c.restoreState()
 
-    # תגית מפרט קבועה רק באריח הראשון של כל חלק
     if row_idx == 1 and col_idx == 1:
         bx, by, bw, bh = work_x + 8, work_y + work_h - 48, 108, 38
         c.setFillColor(HexColor("#FFFFFF"))
