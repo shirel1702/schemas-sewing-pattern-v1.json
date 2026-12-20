@@ -311,4 +311,111 @@ def export_pattern_pdf(
     c.drawString(
         mm(16),
         page_h - mm(30),
-        f"Max Panel BBox: {bbox_w:.0f}x{bbox_h:.0f} mm | Grid: {grid['rows']}x{
+        f"Max Panel BBox: {bbox_w:.0f}x{bbox_h:.0f} mm | Grid: {grid['rows']}x{grid['cols']} = {grid['total_pages']} pages",
+    )
+
+    cols = max(int(grid["cols"]), 1)
+    rows = max(int(grid["rows"]), 1)
+    cell_w = min(mm(28), (page_w - mm(32)) / cols)
+    cell_h = min(mm(34), mm(115) / rows)
+    start_x = mm(16)
+    start_y = page_h - mm(44) - rows * cell_h
+
+    for tile in grid["tiles"]:
+        x = start_x + (tile["col"] - 1) * cell_w
+        y = start_y + (rows - tile["row"]) * cell_h
+        c.setStrokeColorRGB(0.2, 0.2, 0.2)
+        c.setLineWidth(0.9)
+        c.rect(x, y, cell_w, cell_h)
+        c.setFont("Helvetica-Bold", 8)
+        c.drawString(x + mm(1.5), y + cell_h - mm(7), tile["label"])
+        c.setFont("Helvetica", 6.5)
+        c.drawString(x + mm(1.5), y + mm(3), f"{int(tile['x0_mm'])}-{int(tile['x1_mm'])}")
+
+    ty = start_y - mm(12)
+    c.setFont("Helvetica-Bold", 11)
+    c.drawString(mm(16), ty, "Panels Summary")
+    ty -= mm(6)
+    c.setFont("Helvetica", 9.5)
+    for p in panels:
+        if ty < mm(22):
+            break
+        g = p.get("geometry", {})
+        pw = float(g.get("width_mm", bbox_w))
+        ph = float(g.get("height_mm", bbox_h))
+        p_grid = compute_a4_grid(width_mm=pw, height_mm=ph, overlap_mm=15.0, margin_mm=10.0)
+        cuts_str = ", ".join(f"{k}:{v}" for k, v in p.get("cut_quantities", {}).items())
+        c.drawString(
+            mm(16),
+            ty,
+            f"- {p.get('panel_id', 'P')} ({p.get('name', '')}): {pw:.0f}x{ph:.0f} mm -> {p_grid['total_pages']} A4 sheets | {cuts_str}",
+        )
+        ty -= mm(5)
+    c.showPage()
+
+    margin = mm(16)
+    y = page_h - mm(22)
+    c.setFont("Helvetica-Bold", 15)
+    c.drawString(margin, y, f"Shopping List & Sewing Steps - {data.get('title', 'Pattern')}")
+    y -= mm(9)
+
+    shopping = data.get("shopping_list", [])
+    if shopping:
+        c.setFont("Helvetica-Bold", 12)
+        c.drawString(margin, y, "What to Buy")
+        y -= mm(5.5)
+        c.setFont("Helvetica", 9.5)
+        for row in shopping:
+            line = f"- {row.get('item', '')}: {row.get('qty', '')} ({row.get('notes', '')})"
+            for wrapped in _wrap_text(line, 96):
+                c.drawString(margin + mm(2), y, wrapped)
+                y -= mm(4.6)
+        y -= mm(4)
+
+    steps = data.get("sewing_steps") or _default_skirt_steps(data)
+    for s in steps:
+        if y < mm(45):
+            c.showPage()
+            y = page_h - mm(22)
+        step_num = s.get("step", s.get("step_number", ""))
+        title = s.get("title", "")
+        detail = s.get("detail", s.get("instruction", ""))
+        press = s.get("press", "")
+        pitfall = s.get("pitfall", "")
+
+        c.setFont("Helvetica-Bold", 11)
+        c.drawString(margin, y, f"{step_num}. {title}")
+        y -= mm(5)
+        c.setFont("Helvetica", 9.5)
+        for line in _wrap_text(detail, 94):
+            c.drawString(margin + mm(3), y, line)
+            y -= mm(4.5)
+        if press:
+            c.setFont("Helvetica-Oblique", 9)
+            c.drawString(margin + mm(3), y, f"Pressing: {press}")
+            y -= mm(4.5)
+        if pitfall:
+            c.setFont("Helvetica", 9)
+            c.drawString(margin + mm(3), y, f"Common pitfall: {pitfall}")
+            y -= mm(6)
+
+    c.save()
+
+
+def _wrap_text(text: str, max_chars: int) -> list[str]:
+    words = text.split()
+    lines: list[str] = []
+    cur: list[str] = []
+    for w in words:
+        if sum(len(x) + 1 for x in cur) + len(w) <= max_chars:
+            cur.append(w)
+        else:
+            lines.append(" ".join(cur))
+            cur = [w]
+    if cur:
+        lines.append(" ".join(cur))
+    return lines
+
+
+if __name__ == "__main__":
+    export_pattern_pdf()
