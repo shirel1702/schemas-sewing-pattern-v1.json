@@ -1,17 +1,17 @@
 {
-  "title": "Custom Balloon Skirt",
-  "garment_type": "balloon_skirt",
+  "title": "Custom Fitted Blazer",
+  "garment_type": "fitted_blazer",
   "measurements": {
     "bust_cm": 75.0,
     "waist_cm": 70.0,
     "hip_cm": 90.0,
-    "skirt_length_cm": 55.0,
-    "ease_cm": 0.0,
+    "skirt_length_cm": 60.0,
+    "ease_cm": 4.0,
     "puff_factor": 1.35
   },
   "construction": {
     "seam_allowance_cm": 1.5,
-    "panel_count": 4,
+    "panel_count": 6,
     "has_lining": true
   }
 }
