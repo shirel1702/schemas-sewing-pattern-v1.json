@@ -15,6 +15,8 @@ INPUT_JSON = Path("output/pattern.json")
 FALLBACK_CONFIG_JSON = Path("config/measurements.json")
 OUTPUT_PDF = Path("output/pattern_A4.pdf")
 
+PT_PER_CM = 28.3464567
+
 HEBREW_PART_LABELS = {
     "fitted_blazer": "גוף ג'קט / בומבר (עם פנס)",
     "corset_panel": "פאנל מחוך",
@@ -58,8 +60,7 @@ def register_hebrew_font() -> str:
 
 
 def _swap_parens(text: str) -> str:
-    table = str.maketrans({"(": ")", ")": "("})
-    return text.translate(table)
+    return text.translate(str.maketrans({"(": ")", ")": "("}))
 
 
 def _reverse_hebrew_runs(text: str) -> str:
@@ -149,9 +150,7 @@ def build_panel_points_cm(part_key: str, m: dict, c: dict) -> list[tuple[float, 
         pts = [(0.0, h * 0.72)]
         for i in range(1, 9):
             t = i / 8.0
-            x = t * w
-            y = h * 0.72 + math.sin(t * math.pi) * (h * 0.28)
-            pts.append((x, y))
+            pts.append((t * w, h * 0.72 + math.sin(t * math.pi) * (h * 0.28)))
         pts.append((w * 0.84, 0.0))
         pts.append((w * 0.16, 0.0))
         return pts
@@ -269,7 +268,6 @@ def draw_stitch_guide_header(
         heb_text(f"למעלה: {up_txt} | למטה: {dn_txt} | ימין: {rt_txt} | שמאל: {lt_txt}", font_name),
     )
 
-    # מפת 2x2 קטנה שמסמנת איזה דף מחברים עכשיו
     map_x = 16 * mm
     map_y = h - 29 * mm
     cell = 7 * mm
@@ -281,7 +279,6 @@ def draw_stitch_guide_header(
             c.setFillColor(HexColor("#2563EB") if is_cur else HexColor("#E2E8F0"))
             c.rect(rx, ry, cell - 1 * mm, cell - 1 * mm, fill=1, stroke=1)
 
-    # צלבי הדבקה בפינות אזור העבודה
     c.setStrokeColor(black)
     for x, y in [
         (16 * mm, h - 38 * mm),
@@ -317,11 +314,16 @@ def draw_panel_tile(
     min_y = min(p[1] for p in points_cm)
     max_y = max(p[1] for p in points_cm)
 
-    total_w_pt = (max_x - min_x) * scale_pt_per_cm
-    total_h_pt = (max_y - min_y) * scale_pt_per_cm
+    pad_cm = max(sa_cm, 1.5) + 1.0
+    span_w_pt = (max_x - min_x + 2 * pad_cm) * scale_pt_per_cm
+    span_h_pt = (max_y - min_y + 2 * pad_cm) * scale_pt_per_cm
 
-    grid_ox = work_x + (work_w * cols - total_w_pt) / 2.0 - (col_idx - 1) * work_w
-    grid_oy = work_y + (work_h * rows - total_h_pt) / 2.0 - (rows - row_idx) * work_h
+    overlap_pt = 12 * mm
+    step_x = max(work_w - overlap_pt, work_w * 0.7)
+    step_y = max(work_h - overlap_pt, work_h * 0.7)
+
+    grid_ox = work_x + (work_w - min(span_w_pt, work_w)) / 2.0 - (col_idx - 1) * step_x
+    grid_oy = work_y + (work_h - min(span_h_pt, work_h)) / 2.0 - (rows - row_idx) * step_y
 
     c.saveState()
     clip = c.beginPath()
@@ -330,11 +332,10 @@ def draw_panel_tile(
 
     def to_pt(x_cm: float, y_cm: float) -> tuple[float, float]:
         return (
-            grid_ox + (x_cm - min_x) * scale_pt_per_cm,
-            grid_oy + (y_cm - min_y) * scale_pt_per_cm,
+            grid_ox + (x_cm - min_x + pad_cm) * scale_pt_per_cm,
+            grid_oy + (y_cm - min_y + pad_cm) * scale_pt_per_cm,
         )
 
-    # קו גזרה/תפירה רציף
     path = c.beginPath()
     x0, y0 = to_pt(*points_cm[0])
     path.moveTo(x0, y0)
@@ -346,7 +347,6 @@ def draw_panel_tile(
     c.setLineWidth(1.8)
     c.drawPath(path, stroke=1, fill=0)
 
-    # קו תוספת תפר (SA) מקווקו
     if sa_cm > 0:
         cx = sum(p[0] for p in points_cm) / len(points_cm)
         cy = sum(p[1] for p in points_cm) / len(points_cm)
@@ -368,16 +368,15 @@ def draw_panel_tile(
         c.drawPath(sa_path, stroke=1, fill=0)
         c.setDash()
 
-    # חץ כיוון חוט (Grainline) במרכז הגזרה
     gcx, gcy = to_pt((min_x + max_x) / 2.0, (min_y + max_y) / 2.0)
-    arrow_len = min(total_h_pt * 0.35, 70)
+    arrow_len = min((max_y - min_y) * scale_pt_per_cm * 0.35, 65)
     c.setStrokeColor(HexColor("#475569"))
     c.setLineWidth(1.1)
     c.line(gcx, gcy - arrow_len / 2, gcx, gcy + arrow_len / 2)
     c.line(gcx - 4, gcy + arrow_len / 2 - 7, gcx, gcy + arrow_len / 2)
     c.line(gcx + 4, gcy + arrow_len / 2 - 7, gcx, gcy + arrow_len / 2)
     c.setFont(font_name, 8)
-    c.drawCentredString(gcx, gcy - arrow_len / 2 - 11, heb_text("כיוון חוט", font_name))
+    c.drawRightString(gcx + 28, gcy - arrow_len / 2 - 12, heb_text("כיוון חוט", font_name))
 
     c.restoreState()
 
@@ -415,12 +414,14 @@ def main() -> None:
         min_y = min(p[1] for p in pts_cm)
         max_y = max(p[1] for p in pts_cm)
 
-        span_w_cm = max(max_x - min_x, 1.0)
-        span_h_cm = max(max_y - min_y, 1.0)
+        pad_cm = max(sa_cm, 1.5) + 1.0
+        span_w_cm = max(max_x - min_x + 2 * pad_cm, 1.0)
+        span_h_cm = max(max_y - min_y + 2 * pad_cm, 1.0)
 
-        scale_w = (work_w * cols * 0.92) / span_w_cm
-        scale_h = (work_h * rows * 0.92) / span_h_cm
-        scale_pt_per_cm = max(min(scale_w, scale_h, 7.0), 2.5)
+        # התאמה לרשת 2x2 עם שמירה על יחס קנה-מידה עקבי לכל חלק
+        scale_w = (work_w * cols * 0.96) / span_w_cm
+        scale_h = (work_h * rows * 0.96) / span_h_cm
+        scale_pt_per_cm = min(scale_w, scale_h, PT_PER_CM)
 
         for r in range(1, rows + 1):
             for col in range(1, cols + 1):
