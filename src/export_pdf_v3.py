@@ -1,21 +1,40 @@
+import json
+import math
 import os
 from pathlib import Path
+
+from reportlab.lib.colors import HexColor, black
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.lib.colors import HexColor, black
+from reportlab.pdfgen import canvas
+
+INPUT_JSON = Path("output/pattern.json")
+FALLBACK_CONFIG_JSON = Path("config/measurements.json")
+OUTPUT_PDF = Path("output/pattern_A4.pdf")
 
 HEBREW_PART_LABELS = {
     "fitted_blazer": "גוף ג'קט / בומבר (עם פנס)",
     "corset_panel": "פאנל מחוך",
+    "balloon_skirt": "חצאית בלון",
+    "circle_skirt": "חצאית פעמון",
     "bomber_collar": "צווארון בומבר",
     "collar": "צווארון",
     "sleeve": "שרוול (עם ראש שרוול)",
     "rib_cuff_band": "ריב / מנג'ט",
     "front_facing": "עיבוד קדמי (פייסינג)",
-    "waistband": "חגורה",
+    "bodice_facing": "עיבוד עליונית",
     "hem_facing": "עיבוד מכפלת",
+    "waistband": "חגורה",
     "lining": "בטנה",
+    "swim_lining": "בטנת בגד ים",
     "interfacing": "פליזלין / באקרם",
+    "boning_channels": "תעלות עצמות",
+    "placket_guard": "בטנת כפתורים / רוכסן",
+    "bias_binding": "סרט אלכסון (בייאס)",
+    "elastic_spec": "גומי / אלסטיק",
+    "crinoline_facing": "עיבוד קרינולין",
 }
 
 FONT_CANDIDATES = [
@@ -25,60 +44,216 @@ FONT_CANDIDATES = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 ]
 
+
 def register_hebrew_font() -> str:
-    for p in FONT_CANDIDATES:
-        if os.path.exists(p):
+    for candidate in FONT_CANDIDATES:
+        if os.path.exists(candidate):
             try:
-                pdfmetrics.registerFont(TTFont("HebFont", p))
+                pdfmetrics.registerFont(TTFont("HebFont", candidate))
                 return "HebFont"
             except Exception:
-                pass
+                continue
     return "Helvetica"
 
-def heb_text(text: str) -> str:
+
+def heb_text(text: str, font_name: str) -> str:
     if not text:
         return ""
-    # אם יש תווים בעברית, הופכים סדר מילים לשורה פשוטה ב-ReportLab
-    if any("\u0590" <= ch <= "\u05FF" for ch in text):
-        parts = text.split(" ")
-        return " ".join(reversed(parts))[::-1] if False else " ".join(parts[::-1])
-    return text
+    if font_name == "Helvetica":
+        # מניעת ריבועים שחורים כשאין פונט עברי מותקן
+        return text.encode("ascii", "replace").decode("ascii")
+    has_heb = any("\u0590" <= ch <= "\u05FF" for ch in text)
+    if not has_heb:
+        return text
+    try:
+        from bidi.algorithm import get_display  # type: ignore
+        return get_display(text)
+    except Exception:
+        words = text.split(" ")
+        return " ".join(reversed(words))
 
-def draw_stitch_guide_header(c, page_num: int, total_pages: int, row_idx: int, col_idx: int,
-                           rows: int, cols: int, part_key: str, font_name: str):
-    w, h = c._pagesize
+
+def load_pattern_data() -> dict:
+    if INPUT_JSON.exists():
+        return json.loads(INPUT_JSON.read_text(encoding="utf-8"))
+    if FALLBACK_CONFIG_JSON.exists():
+        cfg = json.loads(FALLBACK_CONFIG_JSON.read_text(encoding="utf-8"))
+    else:
+        cfg = {}
+    measurements = cfg.get("measurements") or {
+        "bust_cm": 81,
+        "waist_cm": 70,
+        "hip_cm": 90,
+        "length_cm": 58,
+        "ease_cm": 6.0,
+    }
+    construction = cfg.get("construction") or {
+        "seam_allowance_cm": 1.5,
+        "panel_count": 6,
+        "has_lining": True,
+    }
+    return {
+        "title": cfg.get("title") or cfg.get("prompt") or "Custom Garment",
+        "garment_type": cfg.get("garment_type") or "bomber_jacket",
+        "blocks": cfg.get("blocks") or ["fitted_blazer"],
+        "extras": cfg.get("extras") or ["bomber_collar", "sleeve", "front_facing"],
+        "fabrics": cfg.get("fabrics") or [],
+        "measurements": measurements,
+        "construction": construction,
+    }
+
+
+def build_panel_points_cm(part_key: str, m: dict, c: dict) -> list[tuple[float, float]]:
+    bust = float(m.get("bust_cm", 81))
+    waist = float(m.get("waist_cm", 70))
+    hip = float(m.get("hip_cm", 90))
+    length = float(m.get("length_cm", 58))
+    ease = float(m.get("ease_cm", 2.0))
+    panels = max(int(c.get("panel_count", 6)), 2)
+
+    ref = max(bust, waist, hip) + ease
+    panel_w = max(ref / panels, 14.0)
+    dart_in = max((bust - waist) * 0.08, 0.4)
+
+    if part_key == "sleeve":
+        w = max(bust * 0.36, 26.0)
+        h = max(length * 0.90, 32.0)
+        pts = [(0.0, h * 0.72)]
+        for i in range(1, 9):
+            t = i / 8.0
+            x = t * w
+            y = h * 0.72 + math.sin(t * math.pi) * (h * 0.28)
+            pts.append((x, y))
+        pts.append((w * 0.84, 0.0))
+        pts.append((w * 0.16, 0.0))
+        return pts
+
+    if "collar" in part_key or part_key == "waistband":
+        w = max(waist * 0.55, 34.0)
+        h = 8.5
+        return [(0.0, 0.0), (w, 0.0), (w * 1.04, h), (-w * 0.04, h)]
+
+    if part_key == "rib_cuff_band":
+        w = max(waist * 0.32, 20.0)
+        h = 10.0
+        return [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)]
+
+    if "skirt" in part_key:
+        top_w = max(panel_w * 0.7, 14.0)
+        bot_w = max(panel_w * 1.45, 24.0)
+        h = max(length, 30.0)
+        offset = (bot_w - top_w) / 2.0
+        pts = [(offset, h), (offset + top_w, h), (bot_w, 0.0)]
+        for i in range(7, -1, -1):
+            t = i / 7.0
+            pts.append((t * bot_w, math.sin(t * math.pi) * 1.8))
+        return pts
+
+    if part_key in ("fitted_blazer", "corset_panel"):
+        h = min(max(length, 34.0), 75.0)
+        waist_y = h * 0.48
+        pts = [
+            (0.0, h),
+            (panel_w, h),
+            (panel_w - dart_in, waist_y),
+            (panel_w * 1.04, 0.0),
+            (-panel_w * 0.04, 0.0),
+            (dart_in, waist_y),
+        ]
+        return pts
+
+    # עיבודים / חלקי עזר ישרים מעט מעוגלים
+    w = max(panel_w * 0.55, 10.0)
+    h = min(max(length * 0.65, 16.0), 65.0)
+    return [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)]
+
+
+def draw_calibration_page(c: canvas.Canvas, data: dict, font_name: str, total_pages: int) -> None:
+    w, h = A4
+    m = data.get("measurements", {})
+    c_cfg = data.get("construction", {})
+
+    c.setFont(font_name, 14)
+    c.drawString(24 * mm, h - 22 * mm, heb_text(f"עמוד כיול 1/{total_pages} — הדפסה ב-100% (Actual Size)", font_name))
+
+    title = str(data.get("title") or "Custom Garment")
+    gtype = str(data.get("garment_type") or "garment")
+    c.setFont(font_name, 10)
+    c.drawString(24 * mm, h - 30 * mm, heb_text(f"גזרה: {title} ({gtype})", font_name))
+
+    meta = (
+        f"Bust: {m.get('bust_cm', 81)} | Waist: {m.get('waist_cm', 70)} | "
+        f"Hip: {m.get('hip_cm', 90)} | Length: {m.get('length_cm', 58)} cm | "
+        f"SA: {c_cfg.get('seam_allowance_cm', 1.5)} cm"
+    )
+    c.setFont(font_name, 9)
+    c.drawString(24 * mm, h - 37 * mm, meta)
+
+    # ריבוע כיול 10cm x 10cm מתחת לטקסט כדי למנוע חפיפה
+    box_size = 100 * mm
+    box_x = 24 * mm
+    box_y = h - 46 * mm - box_size
+    c.setStrokeColor(black)
+    c.setLineWidth(1.5)
+    c.rect(box_x, box_y, box_size, box_size, stroke=1, fill=0)
+    c.setFont(font_name, 11)
+    c.drawString(box_x + 6 * mm, box_y + box_size / 2, "10cm x 10cm")
+
+    c.showPage()
+
+
+def draw_stitch_guide_header(
+    c: canvas.Canvas,
+    page_num: int,
+    total_pages: int,
+    row_idx: int,
+    col_idx: int,
+    rows: int,
+    cols: int,
+    part_key: str,
+    font_name: str,
+) -> None:
+    w, h = A4
     part_he = HEBREW_PART_LABELS.get(part_key, part_key)
 
-    up_txt = f"שורה {row_idx - 1}, עמודה {col_idx}" if row_idx > 1 else "קצה עליון (ללא חיבור)"
-    dn_txt = f"שורה {row_idx + 1}, עמודה {col_idx}" if row_idx < rows else "קצה תחתון (ללא חיבור)"
+    up_txt = f"שורה {row_idx - 1}, עמודה {col_idx}" if row_idx > 1 else "קצה עליון"
+    dn_txt = f"שורה {row_idx + 1}, עמודה {col_idx}" if row_idx < rows else "קצה תחתון"
     lt_txt = f"עמודה {col_idx - 1}" if col_idx > 1 else "שול שמאל"
     rt_txt = f"עמודה {col_idx + 1}" if col_idx < cols else "שול ימין"
 
-    # כרטיס מידע עליון (מספר דף + חיבורים)
     c.saveState()
     c.setStrokeColor(HexColor("#334155"))
     c.setFillColor(HexColor("#F8FAFC"))
-    c.rect(24, h - 78, w - 48, 56, fill=1, stroke=1)
+    c.rect(12 * mm, h - 32 * mm, w - 24 * mm, 24 * mm, fill=1, stroke=1)
 
     c.setFillColor(black)
-    c.setFont(font_name, 11)
-    c.drawRightString(w - 34, h - 40, heb_text(f"דף {page_num}/{total_pages} | משבצת R{row_idx}-C{col_idx} | חלק: {part_he}"))
-
+    c.setFont(font_name, 10)
+    c.drawRightString(
+        w - 16 * mm,
+        h - 18 * mm,
+        heb_text(f"דף {page_num}/{total_pages} | משבצת R{row_idx}-C{col_idx} | חלק: {part_he}", font_name),
+    )
     c.setFont(font_name, 8.5)
-    c.drawRightString(w - 34, h - 55, heb_text(f"למעלה: {up_txt}   |   למטה: {dn_txt}"))
-    c.drawRightString(w - 34, h - 69, heb_text(f"ימין: {rt_txt}   |   שמאל: {lt_txt}"))
+    c.drawRightString(
+        w - 16 * mm,
+        h - 24 * mm,
+        heb_text(f"למעלה: {up_txt} | למטה: {dn_txt} | ימין: {rt_txt} | שמאל: {lt_txt}", font_name),
+    )
 
-    # צלבי הדבקה/חפיפה בפינות אזור העבודה
-    for x, y in [(36, h - 92), (w - 36, h - 92), (36, 48), (w - 36, 48)]:
-        c.line(x - 6, y, x + 6, y)
-        c.line(x, y - 6, x, y + 6)
+    for x, y in [(16 * mm, h - 38 * mm), (w - 16 * mm, h - 38 * mm), (16 * mm, 16 * mm), (w - 16 * mm, 16 * mm)]:
+        c.line(x - 3 * mm, y, x + 3 * mm, y)
+        c.line(x, y - 3 * mm, x, y + 3 * mm)
     c.restoreState()
 
-def draw_curved_panel_polygon(c, points_cm: list[tuple[float, float]], offset_x_pt: float,
-                              offset_y_pt: float, scale_pt_per_cm: float, sa_cm: float = 1.5):
-    """
-    points_cm: רשימת נקודות (x, y) בס"מ של קו התפירה/הגזרה האמיתי (לא מלבן עוטף).
-    """
+
+def draw_curved_panel_polygon(
+    c: canvas.Canvas,
+    points_cm: list[tuple[float, float]],
+    offset_x_pt: float,
+    offset_y_pt: float,
+    scale_pt_per_cm: float,
+    sa_cm: float,
+) -> None:
     if len(points_cm) < 3:
         return
     c.saveState()
@@ -93,14 +268,13 @@ def draw_curved_panel_polygon(c, points_cm: list[tuple[float, float]], offset_x_
     c.setLineWidth(1.4)
     c.drawPath(path, stroke=1, fill=0)
 
-    # קו תוספת תפר (SA) מקווקו סביב המרכז
     if sa_cm > 0:
         cx = sum(p[0] for p in points_cm) / len(points_cm)
         cy = sum(p[1] for p in points_cm) / len(points_cm)
         sa_path = c.beginPath()
         for i, (x, y) in enumerate(points_cm):
             dx, dy = x - cx, y - cy
-            dist = (dx * dx + dy * dy) ** 0.5 or 1.0
+            dist = math.hypot(dx, dy) or 1.0
             sx = x + (dx / dist) * sa_cm
             sy = y + (dy / dist) * sa_cm
             px = offset_x_pt + sx * scale_pt_per_cm
@@ -114,3 +288,69 @@ def draw_curved_panel_polygon(c, points_cm: list[tuple[float, float]], offset_x_
         c.setLineWidth(0.8)
         c.drawPath(sa_path, stroke=1, fill=0)
     c.restoreState()
+
+
+def main() -> None:
+    OUTPUT_PDF.parent.mkdir(parents=True, exist_ok=True)
+    data = load_pattern_data()
+    font_name = register_hebrew_font()
+
+    m = data.get("measurements", {})
+    c_cfg = data.get("construction", {})
+    sa_cm = float(c_cfg.get("seam_allowance_cm", 1.5))
+
+    parts = list(dict.fromkeys([*(data.get("blocks") or []), *(data.get("extras") or [])]))
+    if not parts:
+        parts = ["fitted_blazer", "sleeve", "front_facing"]
+
+    # כל חלק מקבל רשת 2x2 A4 (4 דפים לחלק) + עמוד כיול + דף סיכום
+    rows, cols = 2, 2
+    total_pages = 1 + len(parts) * (rows * cols) + 1
+
+    c = canvas.Canvas(str(OUTPUT_PDF), pagesize=A4)
+    draw_calibration_page(c, data, font_name, total_pages)
+
+    page_num = 2
+    w, h = A4
+    work_w = w - 40 * mm
+    work_h = h - 62 * mm
+
+    for part_key in parts:
+        pts_cm = build_panel_points_cm(part_key, m, c_cfg)
+        min_x = min(p[0] for p in pts_cm)
+        max_x = max(p[0] for p in pts_cm)
+        min_y = min(p[1] for p in pts_cm)
+        max_y = max(p[1] for p in pts_cm)
+
+        span_w_cm = max(max_x - min_x, 1.0)
+        span_h_cm = max(max_y - min_y, 1.0)
+        scale_pt_per_cm = min((work_w * cols) / (span_w_cm * 28.3465), (work_h * rows) / (span_h_cm * 28.3465)) * 28.3465
+        scale_pt_per_cm = max(min(scale_pt_per_cm, 6.5), 2.2)
+
+        for r in range(1, rows + 1):
+            for col in range(1, cols + 1):
+                draw_stitch_guide_header(c, page_num, total_pages, r, col, rows, cols, part_key, font_name)
+                tile_ox = 20 * mm - (col - 1) * (work_w * 0.55)
+                tile_oy = 22 * mm - (rows - r) * (work_h * 0.55)
+                shifted = [(x - min_x, y - min_y) for x, y in pts_cm]
+                draw_curved_panel_polygon(c, shifted, tile_ox, tile_oy, scale_pt_per_cm, sa_cm)
+                c.showPage()
+                page_num += 1
+
+    # דף סיכום מפרט בעברית
+    c.setFont(font_name, 13)
+    c.drawRightString(w - 20 * mm, h - 25 * mm, heb_text("מפרט גזרה וחלקים", font_name))
+    y_pos = h - 42 * mm
+    c.setFont(font_name, 10)
+    for part_key in parts:
+        label = HEBREW_PART_LABELS.get(part_key, part_key)
+        c.drawRightString(w - 20 * mm, y_pos, heb_text(f"- {label} ({part_key})", font_name))
+        y_pos -= 7 * mm
+        if y_pos < 25 * mm:
+            c.showPage()
+            y_pos = h - 25 * mm
+    c.save()
+
+
+if __name__ == "__main__":
+    main()
