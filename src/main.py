@@ -81,9 +81,9 @@ def _build_block_panels(block_key: str, m: dict, c: dict, title: str) -> list[di
             if callable(fn):
                 return _normalize_panels(
                     fn(
-                        bust_cm=bust or waist,
-                        waist_cm=waist,
-                        hip_cm=hip or waist,
+                        bust_cm=bust or waist or hip,
+                        waist_cm=waist or bust or hip,
+                        hip_cm=hip or waist or bust,
                         length_cm=length,
                         seam_allowance_cm=sa,
                         panel_count=panel_count,
@@ -97,12 +97,12 @@ def _build_block_panels(block_key: str, m: dict, c: dict, title: str) -> list[di
             if callable(fn):
                 return _normalize_panels(
                     fn(
-                        waist_cm=waist,
-                        hip_cm=hip or waist,
+                        waist_cm=waist or bust or hip,
+                        hip_cm=hip or waist or bust,
                         length_cm=length,
                         seam_allowance_cm=sa,
                         panel_count=panel_count,
-                        bust_cm=bust or waist,
+                        bust_cm=bust or waist or hip,
                     )
                 )
         if block_key == "balloon_skirt":
@@ -112,8 +112,8 @@ def _build_block_panels(block_key: str, m: dict, c: dict, title: str) -> list[di
             if callable(fn):
                 return _normalize_panels(
                     fn(
-                        waist_cm=waist,
-                        hip_cm=hip or waist,
+                        waist_cm=waist or hip or bust,
+                        hip_cm=hip or waist or bust,
                         length_cm=length,
                         seam_allowance_cm=sa,
                         panel_count=panel_count,
@@ -143,22 +143,31 @@ def _build_block_panels(block_key: str, m: dict, c: dict, title: str) -> list[di
 
 
 def _build_extra_panels(extras: list[str], m: dict, c: dict) -> list[dict]:
-    sa = _num(c, ["seam_allowance_cm"], 1.5)
-    bust = _num(m, ["bust_cm", "chest_cm"], 75.0)
-    waist = _num(m, ["waist_cm"], 70.0)
-    length = _num(m, ["length_cm", "skirt_length_cm", "garment_length_cm"], 55.0)
+    sa = max(_num(c, ["seam_allowance_cm"], 1.5), 0.0)
+    bust = max(_num(m, ["bust_cm", "chest_cm"], 0.0), 0.0)
+    waist = max(_num(m, ["waist_cm"], 0.0), 0.0)
+    hip = max(_num(m, ["hip_cm"], 0.0), 0.0)
+    ref_circ = max(bust, waist, hip, 45.0)
+    length = max(_num(m, ["length_cm", "skirt_length_cm", "garment_length_cm"], 55.0), 15.0)
+    panel_count = max(int(_num(c, ["panel_count"], 4)), 1)
+
+    collar_w_mm = max(ref_circ * 0.56, 220.0) * 10.0
+    sleeve_w_mm = max(ref_circ * 0.22, 110.0) * 10.0
+    sleeve_h_mm = max(length * 0.95, 240.0) * 10.0
+    facing_h_mm = max(length, 220.0) * 10.0
+    waistband_w_mm = max((waist if waist > 0 else ref_circ * 0.85) + 3.0, 35.0) * 10.0
 
     specs = {
-        "collar": ("COL", "Collar Block (x2)", max(bust * 0.55, 32.0) * 10.0, 95.0, {"self_fabric": 2, "interfacing": 1}),
-        "bomber_collar": ("BCOL", "Rib/Stand Bomber Collar (x2)", max(bust * 0.56, 33.0) * 10.0, 85.0, {"rib_knit": 1, "interfacing": 1}),
-        "sleeve": ("SLV", "Sleeve Block (x2)", max(bust * 0.22, 15.0) * 10.0, max(length * 0.95, 54.0) * 10.0, {"self_fabric": 2, "lining": 2}),
-        "front_facing": ("FFAC", "Front Facing / Lapel (x2)", 110.0, max(length, 52.0) * 10.0, {"self_fabric": 2, "interfacing": 2}),
-        "bodice_facing": ("BFAC", "Bodice / Strapless Facing (x2)", max(bust * 0.5, 30.0) * 10.0, 120.0, {"self_fabric": 2, "interfacing": 2}),
-        "hem_facing": ("HFAC", "Hem Facing Strip", max(waist * 1.4, 80.0) * 10.0, 65.0, {"self_fabric": 1, "interfacing": 1}),
-        "waistband": ("WB", "Contoured Waistband", max(waist + 3.0, 65.0) * 10.0, 80.0, {"self_fabric": 1, "interfacing": 1}),
-        "interfacing": ("INT", "Fusible Interfacing / Buckram Map", max(bust * 0.5, 35.0) * 10.0, max(length * 0.6, 30.0) * 10.0, {"interfacing": 1}),
-        "lining": ("LIN", "Full Lining Block", max(bust * 0.55, 40.0) * 10.0, max(length * 0.92, 45.0) * 10.0, {"lining": 1}),
-        "boning_channels": ("BON", "Boning Channel Guide", max(waist * 0.5, 30.0) * 10.0, max(length * 0.5, 25.0) * 10.0, {"boning_tape": 1}),
+        "collar": ("COL", "Collar Block (x2)", collar_w_mm, 95.0, {"self_fabric": 2, "interfacing": 1}),
+        "bomber_collar": ("BCOL", "Rib/Stand Bomber Collar (x2)", collar_w_mm * 1.03, 85.0, {"rib_knit": 1, "interfacing": 1}),
+        "sleeve": ("SLV", "Sleeve Block (x2)", sleeve_w_mm, sleeve_h_mm, {"self_fabric": 2, "lining": 2}),
+        "front_facing": ("FFAC", "Front Facing / Lapel (x2)", max(ref_circ * 0.12, 85.0), facing_h_mm, {"self_fabric": 2, "interfacing": 2}),
+        "bodice_facing": ("BFAC", "Bodice / Strapless Facing (x2)", max(ref_circ * 0.52, 220.0), 120.0, {"self_fabric": 2, "interfacing": 2}),
+        "hem_facing": ("HFAC", "Hem Facing Strip", max((hip if hip > 0 else ref_circ) * 1.1, 350.0), 65.0, {"self_fabric": 1, "interfacing": 1}),
+        "waistband": ("WB", "Contoured Waistband", waistband_w_mm, 80.0, {"self_fabric": 1, "interfacing": 1}),
+        "interfacing": ("INT", "Fusible Interfacing / Buckram Map", max(ref_circ * 0.52, 240.0), max(length * 0.6, 180.0), {"interfacing": 1}),
+        "lining": ("LIN", "Full Lining Block", max(ref_circ * 0.56, 260.0), max(length * 0.92, 220.0), {"lining": panel_count}),
+        "boning_channels": ("BON", "Boning Channel Guide", max(ref_circ * 0.5, 220.0), max(length * 0.5, 160.0), {"boning_tape": panel_count + 1}),
     }
 
     panels: list[dict] = []
@@ -215,7 +224,11 @@ def main() -> None:
     prompt = os.environ.get("GARMENT_PROMPT", "").strip() or str(cfg.get("prompt", "")).strip()
 
     if interpret_request:
-        interpreted = interpret_request(prompt, fallback_type=str(cfg.get("garment_type", "circle_skirt")), current_cfg=cfg)
+        interpreted = interpret_request(
+            prompt,
+            fallback_type=str(cfg.get("garment_type", "circle_skirt")),
+            current_cfg=cfg,
+        )
     else:
         interpreted = {
             "title": cfg.get("title", "Custom Pattern"),
@@ -234,25 +247,5 @@ def main() -> None:
     shopping_list = build_shopping_list(garment_type, m, c) if build_shopping_list else []
     sewing_steps = build_sewing_steps(garment_type, m, c) if build_sewing_steps else []
 
-    output_dir = Path("output")
-    output_dir.mkdir(exist_ok=True)
-
-    payload = {
-        "title": interpreted.get("title") or cfg.get("title", "Custom Pattern"),
-        "garment_type": garment_type,
-        "blocks": interpreted.get("blocks", []),
-        "extras": interpreted.get("extras", []),
-        "measurements": m,
-        "construction": c,
-        "shopping_list": shopping_list,
-        "sewing_steps": sewing_steps,
-        "panels": panels,
-    }
-    (output_dir / "pattern.json").write_text(
-        json.dumps(payload, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
-
-
-if __name__ == "__main__":
-    main()
+    ref_circ = max(
+        _num(m, ["bust_cm", "chest_cm"],
