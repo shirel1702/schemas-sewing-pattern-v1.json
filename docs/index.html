@@ -20,11 +20,12 @@
     }
     textarea { min-height:64px; resize:vertical; }
     .row { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; align-items:center; }
-    button {
+    button, a.btn {
       background:var(--accent); color:#fff; border:0; border-radius:10px;
       padding:9px 13px; font-weight:600; cursor:pointer; font-size:13px;
+      text-decoration:none; display:inline-flex; align-items:center;
     }
-    button.sec { background:#232834; color:var(--txt); border:1px solid var(--line); }
+    button.sec, a.btn.sec { background:#232834; color:var(--txt); border:1px solid var(--line); }
     button.pill { background:#1d222e; color:var(--txt); border:1px solid var(--line); border-radius:999px; padding:6px 12px; font-size:12px; font-weight:500; }
     button.pill:hover { border-color:var(--accent); }
     .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
@@ -58,6 +59,7 @@
 
       <div class="row">
         <button id="btnRun">הפעל ב-GitHub Actions (ייצור PDF)</button>
+        <a class="btn sec" id="btnRelease" href="https://github.com/shirel1702/schemas-sewing-pattern-v1.json/releases/tag/latest-pattern" target="_blank" rel="noopener">הורד PDF מ-Release</a>
         <button class="sec" id="btnCopy">העתק JSON מוכן</button>
         <button class="sec" id="btnSaveProfile">שמור פרופיל נוכחי</button>
         <button class="sec" id="btnToken">הגדר Token פעם אחת</button>
@@ -339,7 +341,7 @@
         })
       });
       if (res.ok) {
-        $("status").textContent = "הופעל! עוד דקה-שתיים יהיה PDF חדש ב-Actions.";
+        $("status").textContent = "הופעל! עוד דקה-שתיים יהיה PDF חדש ב-Release.";
       } else {
         const txt = await res.text();
         $("status").innerHTML = `<span class="err">שגיאה (${res.status}): ${txt.slice(0,140)}</span>`;
