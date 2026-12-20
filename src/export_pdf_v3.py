@@ -34,11 +34,54 @@ def _default_skirt_steps(data: dict) -> list[dict]:
     ]
 
 
+def _notch_labels_for_panel(panel: dict) -> dict[str, str]:
+    pid = str(panel.get("panel_id", "")).upper()
+    g_type = str(panel.get("garment_type", "")).lower()
+
+    if pid == "CF":
+        return {"top": "Center Front / Neck", "bottom": "Hem", "left": "CF Fold/Zip", "right": "Notch 1 -> CP"}
+    if pid == "CP":
+        return {"top": "Bust/Princess Top", "bottom": "Hem", "left": "Notch 1 <- CF", "right": "Notch 2 -> CB"}
+    if pid == "CB":
+        return {"top": "Back Top", "bottom": "Hem", "left": "Notch 2 <- CP", "right": "CB Seam/Zip"}
+    if pid in ("BF", "BS", "BB"):
+        return {"top": "Shoulder/Armscye", "bottom": "Jacket Hem", "left": "Notch A (Match)", "right": "Notch B (Match)"}
+    if pid in ("SL", "SLV"):
+        return {"top": "Crown Notch (x2)", "bottom": "Cuff Hem", "left": "Front Seam (x1)", "right": "Back Seam (x2)"}
+    if "COL" in pid:
+        return {"top": "Outer Edge", "bottom": "Neckline Join", "left": "Center Back", "right": "Center Front"}
+    if "FAC" in pid:
+        return {"top": "Edge Join", "bottom": "Turn-back Line", "left": "Inner Edge", "right": "Outer Seam"}
+    if "WB" in pid:
+        return {"top": "Top Waist", "bottom": "Skirt Join", "left": "Center Front", "right": "Center Back"}
+    if "balloon" in g_type:
+        return {"top": "Waist Gather", "bottom": "Balloon Puff Hem", "left": "Side Seam 1", "right": "Side Seam 2"}
+    return {"top": "Waist / Join", "bottom": "Hem", "left": "Seam A", "right": "Seam B"}
+
+
+def _draw_grainline_arrow(c: canvas.Canvas, x: float, y0: float, y1: float, label: str = "Grainline") -> None:
+    c.saveState()
+    c.setStrokeColorRGB(0.15, 0.15, 0.15)
+    c.setFillColorRGB(0.15, 0.15, 0.15)
+    c.setLineWidth(1.1)
+    c.line(x, y0, x, y1)
+    # חץ עליון
+    c.line(x - mm(2.5), y1 - mm(5), x, y1)
+    c.line(x + mm(2.5), y1 - mm(5), x, y1)
+    # חץ תחתון
+    c.line(x - mm(2.5), y0 + mm(5), x, y0)
+    c.line(x + mm(2.5), y0 + mm(5), x, y0)
+    c.setFont("Helvetica-Bold", 8.5)
+    c.drawString(x - mm(17), (y0 + y1) / 2, label)
+    c.restoreState()
+
+
 def _draw_panel_spec_page(c: canvas.Canvas, panel: dict, page_w: float, page_h: float) -> None:
     margin = mm(16)
     geom = panel.get("geometry", {})
     sa_cm = panel.get("seam_allowance", {}).get("default_value", 1.5)
     cuts = panel.get("cut_quantities", {})
+    labels = _notch_labels_for_panel(panel)
 
     c.setFont("Helvetica-Bold", 14)
     c.drawString(margin, page_h - mm(22), f"Panel Spec: {panel.get('name', 'Panel')} ({panel.get('panel_id', 'P1')})")
@@ -66,31 +109,27 @@ def _draw_panel_spec_page(c: canvas.Canvas, panel: dict, page_w: float, page_h: 
         y -= mm(5)
 
     box_x = margin
-    box_y = margin + mm(22)
+    box_y = margin + mm(24)
     box_w = page_w - 2 * margin
-    box_h = max(y - box_y - mm(10), mm(80))
+    box_h = max(y - box_y - mm(12), mm(85))
 
     c.setStrokeColorRGB(0.25, 0.25, 0.25)
     c.setLineWidth(1.0)
     c.rect(box_x, box_y, box_w, box_h)
 
-    gl_x = box_x + box_w * 0.82
-    gl_y0 = box_y + mm(16)
-    gl_y1 = box_y + box_h - mm(16)
-    c.line(gl_x, gl_y0, gl_x, gl_y1)
-    c.line(gl_x - mm(2.5), gl_y1 - mm(5), gl_x, gl_y1)
-    c.line(gl_x + mm(2.5), gl_y1 - mm(5), gl_x, gl_y1)
-    c.setFont("Helvetica", 9)
-    c.drawString(gl_x - mm(18), (gl_y0 + gl_y1) / 2, "Grainline")
+    # Grainline עם חץ כפול
+    gl_x = box_x + box_w * 0.86
+    _draw_grainline_arrow(c, gl_x, box_y + mm(18), box_y + box_h - mm(18), "Grainline")
 
     w_mm = float(geom.get("width_mm", 200.0))
     h_mm = float(geom.get("height_mm", 500.0))
-    fit_scale = min((box_w * 0.62) / max(mm(w_mm), 1.0), (box_h * 0.76) / max(mm(h_mm), 1.0), 1.0)
-    panel_w_pt = max(mm(w_mm) * fit_scale, mm(25))
-    panel_h_pt = max(mm(h_mm) * fit_scale, mm(45))
-    px = box_x + mm(18)
+    fit_scale = min((box_w * 0.56) / max(mm(w_mm), 1.0), (box_h * 0.72) / max(mm(h_mm), 1.0), 1.0)
+    panel_w_pt = max(mm(w_mm) * fit_scale, mm(32))
+    panel_h_pt = max(mm(h_mm) * fit_scale, mm(52))
+    px = box_x + mm(22)
     py = box_y + (box_h - panel_h_pt) / 2
 
+    # קו תפירה (כחול) + קו חיתוך (אדום מקווקו)
     c.saveState()
     c.setStrokeColorRGB(0.1, 0.2, 0.6)
     c.setLineWidth(1.4)
@@ -102,11 +141,36 @@ def _draw_panel_spec_page(c: canvas.Canvas, panel: dict, page_w: float, page_h: 
     c.rect(px - sa_pt, py - sa_pt, panel_w_pt + 2 * sa_pt, panel_h_pt + 2 * sa_pt)
     c.restoreState()
 
+    # Notches (סימוני חיבור קטנים בולטים על 4 הדפנות + אמצע)
+    c.saveState()
+    c.setStrokeColorRGB(0.05, 0.05, 0.05)
+    c.setLineWidth(1.6)
+    n_len = mm(4.0)
+    # שמאל: סימון בודד + כפול באמצע
+    mid_y = py + panel_h_pt * 0.5
+    c.line(px - sa_pt - n_len, mid_y, px + n_len, mid_y)
+    # ימין: סימון כפול לחיבור לפאנל הבא
+    c.line(px + panel_w_pt - n_len, mid_y - mm(2.2), px + panel_w_pt + sa_pt + n_len, mid_y - mm(2.2))
+    c.line(px + panel_w_pt - n_len, mid_y + mm(2.2), px + panel_w_pt + sa_pt + n_len, mid_y + mm(2.2))
+    # למעלה ולמטה
+    mid_x = px + panel_w_pt * 0.5
+    c.line(mid_x, py + panel_h_pt - n_len, mid_x, py + panel_h_pt + sa_pt + n_len)
+    c.line(mid_x, py - sa_pt - n_len, mid_x, py + n_len)
+    c.restoreState()
+
+    # תוויות חיבור סביב הפאנל
+    c.setFont("Helvetica-Bold", 8.5)
+    c.drawString(px, py + panel_h_pt + sa_pt + mm(4), f"TOP: {labels['top']}")
+    c.drawString(px, py - sa_pt - mm(10), f"BOT: {labels['bottom']}")
+    c.setFont("Helvetica", 8)
+    c.drawString(box_x + mm(4), mid_y + mm(10), labels["left"])
+    c.drawString(px + panel_w_pt + sa_pt + mm(4), mid_y + mm(10), labels["right"])
+
     c.setFont("Helvetica", 9)
     c.drawString(
         margin,
         margin + mm(8),
-        f"BBox: {w_mm:.0f}x{h_mm:.0f} mm (preview {fit_scale*100:.0f}%) | Blue: Stitch | Red dashed: Cut w/ SA",
+        f"BBox: {w_mm:.0f}x{h_mm:.0f} mm (preview {fit_scale*100:.0f}%) | Blue: Stitch | Red dashed: Cut w/ SA | Ticks: Notches",
     )
 
 
@@ -172,29 +236,23 @@ def _draw_arc_panel(c: canvas.Canvas, panel: dict, page_w: float, page_h: float)
     draw_sector(r_out_mm, angle_deg, dash=None, rgb=(0.1, 0.2, 0.6), width=1.3)
     draw_sector(r_in_mm, angle_deg, dash=([2, 2], 0), rgb=(0.1, 0.5, 0.2), width=1.0)
 
-    c.saveState()
-    c.setStrokeColorRGB(0.2, 0.2, 0.2)
-    c.setLineWidth(1.0)
-    gl_x = margin + usable_w * 0.65
-    gl_y0 = origin_y + mm(18)
-    gl_y1 = origin_y + mm(58)
-    c.line(gl_x, gl_y0, gl_x, gl_y1)
-    c.line(gl_x - mm(2), gl_y1 - mm(4), gl_x, gl_y1)
-    c.line(gl_x + mm(2), gl_y1 - mm(4), gl_x, gl_y1)
-    c.setFont("Helvetica", 8.5)
-    c.drawString(gl_x + mm(3), (gl_y0 + gl_y1) / 2, "Grainline")
+    _draw_grainline_arrow(c, margin + usable_w * 0.68, origin_y + mm(18), origin_y + mm(66), "Grainline")
 
-    notch_rad = math.radians(45.0)
-    for r_mm in (r_in_mm, r_out_mm):
-        r_pt = mm(r_mm) * scale
-        nx = origin_x + r_pt * math.cos(notch_rad)
-        ny = origin_y + r_pt * math.sin(notch_rad)
-        c.line(nx - mm(2.5), ny - mm(2.5), nx + mm(2.5), ny + mm(2.5))
+    c.saveState()
+    c.setStrokeColorRGB(0.05, 0.05, 0.05)
+    c.setLineWidth(1.5)
+    for notch_deg in (0.0, 45.0, 90.0):
+        notch_rad = math.radians(notch_deg)
+        for r_mm in (r_in_mm, r_out_mm):
+            r_pt = mm(r_mm) * scale
+            nx = origin_x + r_pt * math.cos(notch_rad)
+            ny = origin_y + r_pt * math.sin(notch_rad)
+            c.line(nx - mm(3.0), ny - mm(3.0), nx + mm(3.0), ny + mm(3.0))
     c.restoreState()
 
     leg_y = margin + mm(4)
     c.setFont("Helvetica", 9)
-    c.drawString(margin, leg_y + mm(10), "Red dashed: Cut line (with SA) | Blue: Hem stitch line | Green: Waist line")
+    c.drawString(margin, leg_y + mm(10), "Red dashed: Cut line (with SA) | Blue: Hem stitch line | Green: Waist line | Ticks: 0/45/90 notches")
     c.drawString(margin, leg_y, f"Radii from data: waist ~{r_in_mm/10:.1f} cm, hem ~{r_out_mm/10:.1f} cm")
 
 
@@ -297,80 +355,4 @@ def export_pattern_pdf(
         g = p.get("geometry", {})
         pw = float(g.get("width_mm", bbox_w))
         ph = float(g.get("height_mm", bbox_h))
-        p_grid = compute_a4_grid(width_mm=pw, height_mm=ph, overlap_mm=15.0, margin_mm=10.0)
-        cuts_str = ", ".join(f"{k}:{v}" for k, v in p.get("cut_quantities", {}).items())
-        c.drawString(
-            mm(16),
-            ty,
-            f"- {p.get('panel_id', 'P')} ({p.get('name', '')}): {pw:.0f}x{ph:.0f} mm -> {p_grid['total_pages']} A4 sheets | {cuts_str}",
-        )
-        ty -= mm(5)
-    c.showPage()
-
-    # עמוד רשימת קניות + שלבי תפירה
-    margin = mm(16)
-    y = page_h - mm(22)
-    c.setFont("Helvetica-Bold", 15)
-    c.drawString(margin, y, f"Shopping List & Sewing Steps - {data.get('title', 'Pattern')}")
-    y -= mm(9)
-
-    shopping = data.get("shopping_list", [])
-    if shopping:
-        c.setFont("Helvetica-Bold", 12)
-        c.drawString(margin, y, "What to Buy")
-        y -= mm(5.5)
-        c.setFont("Helvetica", 9.5)
-        for row in shopping:
-            line = f"- {row.get('item', '')}: {row.get('qty', '')} ({row.get('notes', '')})"
-            for wrapped in _wrap_text(line, 96):
-                c.drawString(margin + mm(2), y, wrapped)
-                y -= mm(4.6)
-        y -= mm(4)
-
-    steps = data.get("sewing_steps") or _default_skirt_steps(data)
-    for s in steps:
-        if y < mm(45):
-            c.showPage()
-            y = page_h - mm(22)
-        step_num = s.get("step", s.get("step_number", ""))
-        title = s.get("title", "")
-        detail = s.get("detail", s.get("instruction", ""))
-        press = s.get("press", "")
-        pitfall = s.get("pitfall", "")
-
-        c.setFont("Helvetica-Bold", 11)
-        c.drawString(margin, y, f"{step_num}. {title}")
-        y -= mm(5)
-        c.setFont("Helvetica", 9.5)
-        for line in _wrap_text(detail, 94):
-            c.drawString(margin + mm(3), y, line)
-            y -= mm(4.5)
-        if press:
-            c.setFont("Helvetica-Oblique", 9)
-            c.drawString(margin + mm(3), y, f"Pressing: {press}")
-            y -= mm(4.5)
-        if pitfall:
-            c.setFont("Helvetica", 9)
-            c.drawString(margin + mm(3), y, f"Common pitfall: {pitfall}")
-            y -= mm(6)
-
-    c.save()
-
-
-def _wrap_text(text: str, max_chars: int) -> list[str]:
-    words = text.split()
-    lines: list[str] = []
-    cur: list[str] = []
-    for w in words:
-        if sum(len(x) + 1 for x in cur) + len(w) <= max_chars:
-            cur.append(w)
-        else:
-            lines.append(" ".join(cur))
-            cur = [w]
-    if cur:
-        lines.append(" ".join(cur))
-    return lines
-
-
-if __name__ == "__main__":
-    export_pattern_pdf()
+        p_grid = compute_a4_grid(width_mm=pw, height_mm=ph, overlap_mm=15.0, margin_
