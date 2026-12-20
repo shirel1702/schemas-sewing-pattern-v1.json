@@ -63,3 +63,38 @@ def build_corset_panel(
             "hip_segment_cm": round(h_seg, 1),
         },
     }
+
+
+def build_fitted_blazer_panel(
+    bust_cm: float,
+    waist_cm: float,
+    hip_cm: float,
+    length_cm: float,
+    seam_allowance_cm: float = 1.5,
+    panel_count: int = 6,
+    ease_cm: float = 4.0,
+) -> dict:
+    panels = max(int(panel_count), 4)
+    b_seg = (float(bust_cm) + float(ease_cm)) / panels
+    w_seg = (float(waist_cm) + float(ease_cm) * 0.5) / panels
+    h_seg = (float(hip_cm) + float(ease_cm)) / panels
+    height_mm = max(float(length_cm), 50.0) * 10.0
+
+    return {
+        "panel_id": "FB1",
+        "name": f"Fitted Blazer Waist-Shaped Panel ({panels}-panel block)",
+        "garment_type": "fitted_blazer",
+        "cut_quantities": {"self_fabric": panels, "lining": panels, "interfacing": max(panels // 2, 2)},
+        "seam_allowance": {"default_value": float(seam_allowance_cm)},
+        "geometry": {
+            "stitch_line_svg_path": (
+                f"M 0 0 L {(h_seg * 10):.1f} 0 "
+                f"L {(w_seg * 10):.1f} {(height_mm * 0.45):.1f} "
+                f"L {(b_seg * 10):.1f} {height_mm:.1f}"
+            ),
+            "bust_segment_cm": round(b_seg, 1),
+            "waist_segment_cm": round(w_seg, 1),
+            "hip_segment_cm": round(h_seg, 1),
+            "waist_suppression_cm": round(max(b_seg - w_seg, 0.0), 1),
+        },
+    }
