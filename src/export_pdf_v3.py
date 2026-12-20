@@ -177,10 +177,10 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         waist_y = h * 0.45
 
         outline = []
-        # פתח צוואר מעוגל -> כתף משופעת
-        outline.extend(_cubic_sample((0.0, h - neck_drop), (0.0, h - 1.2), (neck_w * 0.55, h), (neck_w, h), 8))
+        outline.extend(
+            _cubic_sample((0.0, h - neck_drop), (0.0, h - 1.2), (neck_w * 0.55, h), (neck_w, h), 8)
+        )
         outline.append((w * 0.86, shoulder_y))
-        # ארמהול מעוגל (Bézier)
         outline.extend(
             _cubic_sample(
                 (w * 0.86, shoulder_y),
@@ -190,7 +190,6 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
                 12,
             )
         )
-        # צד גוף: מותן -> ירך
         outline.extend(
             _cubic_sample(
                 (w * 0.78, armhole_y),
@@ -200,9 +199,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
                 10,
             )
         )
-        # מכפלת -> חזית מרכזית (רוכסן)
-        outline.append((0.0, 0.0))
-        outline.append((0.0, h - neck_drop))
+        outline.extend([(0.0, 0.0), (0.0, h - neck_drop)])
 
         dart = [
             (w * 0.46, h * 0.58),
@@ -211,8 +208,8 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
             (w * 0.46 + dart_half, waist_y),
         ]
         notches = [
-            ((w * 0.80, armhole_y + 5.5), (-2.0, 0.0)),  # סימן התאמה לשרוול
-            ((quarter_waist + 1.2, waist_y), (-2.0, 0.0)),  # קו מותן
+            ((w * 0.80, armhole_y + 5.5), (-2.0, 0.0)),
+            ((quarter_waist + 1.2, waist_y), (-2.0, 0.0)),
         ]
         return {
             "outline": outline,
@@ -254,7 +251,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
             "outline": outline,
             "darts": [],
             "notches": [((w * 0.85, armhole_y + 5.0), (-2.0, 0.0))],
-            "fold_edge": "ימין (קו קיפול גב)",
+            "fold_edge": "קו קיפול גב",
             "grain_axis": "vertical",
         }
 
@@ -265,7 +262,6 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         len_s = max(length * 0.96, 54.0)
 
         outline = [(0.0, len_s - cap_h)]
-        # ראש שרוול מעוגל סימטרי-קל
         outline.extend(
             _cubic_sample(
                 (0.0, len_s - cap_h),
@@ -275,16 +271,13 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
                 16,
             )
         )
-        # קו שרוול צדדי לפרק כף היד
         dx = (bicep_w - cuff_w) / 2.0
-        outline.append((bicep_w - dx, 0.0))
-        outline.append((dx, 0.0))
-        outline.append((0.0, len_s - cap_h))
+        outline.extend([(bicep_w - dx, 0.0), (dx, 0.0), (0.0, len_s - cap_h)])
 
         notches = [
-            ((bicep_w * 0.5, len_s + 1.0), (0.0, -2.5)),  # שיא ראש שרוול
-            ((bicep_w * 0.22, len_s - cap_h + 2.0), (1.8, -1.0)),  # סימן קדמי
-            ((bicep_w * 0.82, len_s - cap_h + 2.0), (-1.8, -1.0)),  # סימן אחורי
+            ((bicep_w * 0.5, len_s + 1.0), (0.0, -2.5)),
+            ((bicep_w * 0.22, len_s - cap_h + 2.0), (1.8, -1.0)),
+            ((bicep_w * 0.82, len_s - cap_h + 2.0), (-1.8, -1.0)),
         ]
         return {
             "outline": outline,
@@ -300,13 +293,15 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         outline = []
         outline.extend(_cubic_sample((0.0, 0.0), (w * 0.33, -1.6), (w * 0.67, -1.6), (w, 0.0), 10))
         outline.append((w * 1.03, h))
-        outline.extend(_cubic_sample((w * 1.03, h), (w * 0.67, h + 2.2), (w * 0.33, h + 2.2), (-w * 0.03, h), 10))
+        outline.extend(
+            _cubic_sample((w * 1.03, h), (w * 0.67, h + 2.2), (w * 0.33, h + 2.2), (-w * 0.03, h), 10)
+        )
         outline.append((0.0, 0.0))
         return {
             "outline": outline,
             "darts": [],
             "notches": [((w * 0.5, 0.0), (0.0, 2.0))],
-            "fold_edge": "קו קיפול צווארון (אמצע)",
+            "fold_edge": "קו קיפול צווארון",
             "grain_axis": "horizontal",
         }
 
@@ -325,7 +320,14 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
     if part_key == "front_facing":
         w = 8.5
         h = max(length - 2.0, 52.0)
-        outline = [(0.0, 0.0), (w, 0.0), (w - 1.2, h * 0.78), (w * 0.65, h), (0.0, h - 7.5), (0.0, 0.0)]
+        outline = [
+            (0.0, 0.0),
+            (w, 0.0),
+            (w - 1.2, h * 0.78),
+            (w * 0.65, h),
+            (0.0, h - 7.5),
+            (0.0, 0.0),
+        ]
         return {
             "outline": outline,
             "darts": [],
@@ -334,7 +336,6 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
             "grain_axis": "vertical",
         }
 
-    # חלקי עזר אחרים
     w = max(quarter_bust * 0.65, 16.0)
     h = max(length * 0.55, 24.0)
     outline = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h), (0.0, 0.0)]
@@ -379,7 +380,7 @@ def draw_calibration_page(c: canvas.Canvas, data: dict, font_name: str, total_pa
     c.drawRightString(
         w - 22 * mm,
         box_y - 10 * mm,
-        heb_text("הוראות הדבקה: חפפו את פסי ההדבקה (15 מ\"מ) והתאימו את הצלבים (+) בין הדפים.", font_name),
+        heb_text('הוראות הדבקה: חפפו את פסי ההדבקה (15 מ"מ) והתאימו את הצלבים (+) בין הדפים.', font_name),
     )
     c.showPage()
 
@@ -427,7 +428,6 @@ def draw_header_and_overlap(
         heb_text(f"למעלה: {up_txt} | למטה: {dn_txt} | ימין: {rt_txt} | שמאל: {lt_txt}", font_name),
     )
 
-    # מפת רשת קטנה
     map_x = 16 * mm
     map_y = h - 27.5 * mm
     cell = 6.5 * mm
@@ -439,14 +439,12 @@ def draw_header_and_overlap(
             c.setFillColor(HexColor("#2563EB") if is_cur else HexColor("#E2E8F0"))
             c.rect(rx, ry, cell - 1 * mm, cell - 1 * mm, fill=1, stroke=1)
 
-    # פס חפיפה מקווקו (15 מ"מ)
     c.setDash(3, 3)
     c.setStrokeColor(HexColor("#94A3B8"))
     c.setLineWidth(0.7)
     c.rect(work_x, work_y, work_w, work_h, stroke=1, fill=0)
     c.setDash()
 
-    # צלבי הדבקה בפינות
     c.setStrokeColor(black)
     c.setLineWidth(0.9)
     for x, y in [
@@ -457,6 +455,10 @@ def draw_header_and_overlap(
     ]:
         c.line(x - 3 * mm, y, x + 3 * mm, y)
         c.line(x, y - 3 * mm, x, y + 3 * mm)
+
+    c.setFillColor(HexColor("#64748B"))
+    c.setFont(font_name, 7.5)
+    c.drawRightString(w - 16 * mm, 8 * mm, heb_text("גזרי שוליים רק לפי הצורך וחפפי את סימני +", font_name))
     c.restoreState()
 
 
@@ -507,7 +509,6 @@ def draw_blueprint_tile(
         )
 
     c.saveState()
-    # קו תפירה רציף
     path = c.beginPath()
     x0, y0 = to_pt(*outline[0])
     path.moveTo(x0, y0)
@@ -518,7 +519,6 @@ def draw_blueprint_tile(
     c.setLineWidth(1.8)
     c.drawPath(path, stroke=1, fill=0)
 
-    # קו תוספת תפר (SA) כחול מקווקו
     if sa_cm > 0:
         cx = sum(p[0] for p in outline) / len(outline)
         cy = sum(p[1] for p in outline) / len(outline)
@@ -537,7 +537,6 @@ def draw_blueprint_tile(
         c.drawPath(sa_path, stroke=1, fill=0)
         c.setDash()
 
-    # פנסים (אדום מקווקו)
     for dart in darts:
         if len(dart) >= 3:
             dpath = c.beginPath()
@@ -553,7 +552,6 @@ def draw_blueprint_tile(
             c.drawPath(dpath, stroke=1, fill=0)
             c.setDash()
 
-    # סימני התאמה (notches)
     c.setStrokeColor(HexColor("#0F172A"))
     c.setLineWidth(1.2)
     for (nx, ny), (dx, dy) in notches:
@@ -561,24 +559,39 @@ def draw_blueprint_tile(
         p2 = to_pt(nx + dx, ny + dy)
         c.line(p1[0], p1[1], p2[0], p2[1])
 
-    # כיוון חוט (מרכזי בתוך החלק)
+    # תוויות פנימיות של החלק — מוגבלות לתוך הגבולות הפנימיים של הדף
+    safe_min_x = work_x + overlap_pt * 0.75
+    safe_max_x = work_x + work_w - overlap_pt * 0.75
+    safe_min_y = work_y + overlap_pt * 0.75
+    safe_max_y = work_y + work_h - overlap_pt * 0.75
+
     gcx, gcy = to_pt((min_x + max_x) / 2.0, (min_y + max_y) / 2.0)
+    gcx = max(min(gcx, safe_max_x - 35), safe_min_x + 35)
+    gcy = max(min(gcy, safe_max_y - 24), safe_min_y + 24)
+
     c.setStrokeColor(HexColor("#475569"))
+    c.setFillColor(HexColor("#0F172A"))
     c.setLineWidth(1.1)
     if grain_axis == "horizontal":
-        half_len = min((max_x - min_x) * scale_pt_per_cm * 0.25, 45)
+        half_len = min((max_x - min_x) * scale_pt_per_cm * 0.22, 42)
         c.line(gcx - half_len, gcy, gcx + half_len, gcy)
+        c.line(gcx + half_len - 6, gcy + 3, gcx + half_len, gcy)
+        c.line(gcx + half_len - 6, gcy - 3, gcx + half_len, gcy)
         c.setFont(font_name, 8)
-        c.drawCentredString(gcx, gcy + 6, heb_text("כיוון חוט", font_name))
+        c.drawCentredString(gcx, gcy + 7, heb_text("כיוון חוט", font_name))
+        if fold_edge:
+            c.setFont(font_name, 8.2)
+            c.drawCentredString(gcx, gcy - 13, heb_text(fold_edge, font_name))
     else:
-        half_len = min((max_y - min_y) * scale_pt_per_cm * 0.22, 42)
+        half_len = min((max_y - min_y) * scale_pt_per_cm * 0.20, 38)
         c.line(gcx, gcy - half_len, gcx, gcy + half_len)
+        c.line(gcx - 3, gcy + half_len - 6, gcx, gcy + half_len)
+        c.line(gcx + 3, gcy + half_len - 6, gcx, gcy + half_len)
         c.setFont(font_name, 8)
-        c.drawCentredString(gcx, gcy + half_len + 5, heb_text("כיוון חוט", font_name))
-
-    if fold_edge:
-        c.setFont(font_name, 8.5)
-        c.drawCentredString(gcx, gcy - 14, heb_text(fold_edge, font_name))
+        c.drawCentredString(gcx, gcy + half_len + 6, heb_text("כיוון חוט", font_name))
+        if fold_edge:
+            c.setFont(font_name, 8.2)
+            c.drawCentredString(gcx, gcy - half_len - 13, heb_text(fold_edge, font_name))
 
     c.restoreState()
 
@@ -605,9 +618,9 @@ def main() -> None:
     w, h = A4
     overlap_pt = 15 * mm
     work_x = 16 * mm
-    work_y = 16 * mm
+    work_y = 18 * mm
     work_w = w - 32 * mm
-    work_h = h - 52 * mm
+    work_h = h - 54 * mm
 
     prepared = []
     for part_key in parts:
@@ -622,7 +635,6 @@ def main() -> None:
         span_w_cm = max(max_x - min_x + 2 * pad_cm, 1.0)
         span_h_cm = max(max_y - min_y + 2 * pad_cm, 1.0)
 
-        # קנה מידה קרוב ככל האפשר ל-1:1 לפי גודל החלק
         scale_1to1 = PT_PER_CM * 0.72
         if span_w_cm * scale_1to1 <= work_w and span_h_cm * scale_1to1 <= work_h:
             rows, cols = 1, 1
@@ -645,12 +657,36 @@ def main() -> None:
         for r in range(1, rows + 1):
             for col in range(1, cols + 1):
                 draw_header_and_overlap(
-                    c, page_num, total_pages, r, col, rows, cols, part_key, font_name,
-                    work_x, work_y, work_w, work_h, overlap_pt,
+                    c,
+                    page_num,
+                    total_pages,
+                    r,
+                    col,
+                    rows,
+                    cols,
+                    part_key,
+                    font_name,
+                    work_x,
+                    work_y,
+                    work_w,
+                    work_h,
+                    overlap_pt,
                 )
                 draw_blueprint_tile(
-                    c, geom, work_x, work_y, work_w, work_h, overlap_pt, r, col, rows, cols,
-                    scale_pt_per_cm, sa_cm, font_name,
+                    c,
+                    geom,
+                    work_x,
+                    work_y,
+                    work_w,
+                    work_h,
+                    overlap_pt,
+                    r,
+                    col,
+                    rows,
+                    cols,
+                    scale_pt_per_cm,
+                    sa_cm,
+                    font_name,
                 )
                 c.showPage()
                 page_num += 1
