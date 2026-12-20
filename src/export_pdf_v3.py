@@ -62,7 +62,7 @@ PART_SPECS = {
     "sleeve": {
         "cut_qty": "2 (ימין + שמאל)",
         "lining_qty": "2 בטנה",
-        "interfacing": "פליזלין מכפלת שרוול (3 ס\"מ)",
+        "interfacing": 'פליזלין מכפלת שרוול (3 ס"מ)',
         "fold": None,
         "fold_side": None,
         "grain_axis": "vertical",
@@ -370,7 +370,6 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
             [(apex_x, apex_y), (apex_x - dart_half, base_y)],
             [(apex_x, apex_y), (apex_x + dart_half, base_y)],
         ]
-        # (pos_cm, dir_cm, label, count)
         notches = [
             ((w * 0.80, armhole_y + 5.5), (-2.2, 0.0), "פיק שרוול", 1),
             ((quarter_waist + 1.2, waist_y), (-2.2, 0.0), "פיק מותן", 1),
@@ -612,7 +611,7 @@ def draw_header_and_overlap(
             c.setFillColor(HexColor("#2563EB") if is_cur else HexColor("#E2E8F0"))
             c.rect(rx, ry, cell - 1 * mm, cell - 1 * mm, fill=1, stroke=1)
 
-    c.setDash(3, 3)
+    c.setDash([3, 3], 0)
     c.setStrokeColor(HexColor("#94A3B8"))
     c.setLineWidth(0.7)
     c.rect(work_x, work_y, work_w, work_h, stroke=1, fill=0)
@@ -631,7 +630,11 @@ def draw_header_and_overlap(
 
     c.setFillColor(HexColor("#64748B"))
     c.setFont(font_name, 7.5)
-    c.drawRightString(w - 16 * mm, 4.5 * mm, heb_text("גזרי שוליים רק לפי הצורך וחפפי את סימני + | פיקים מסומנים ב-V/קווים", font_name))
+    c.drawRightString(
+        w - 16 * mm,
+        4.5 * mm,
+        heb_text("גזרי שוליים רק לפי הצורך וחפפי את סימני + | פיקים מסומנים ב-V/קווים", font_name),
+    )
     c.restoreState()
 
 
@@ -688,7 +691,6 @@ def draw_blueprint_tile(
     clip.rect(work_x, work_y, work_w, work_h)
     c.clipPath(clip, stroke=0)
 
-    # קו תפירה רציף
     path = c.beginPath()
     x0, y0 = to_pt(*outline[0])
     path.moveTo(x0, y0)
@@ -699,7 +701,6 @@ def draw_blueprint_tile(
     c.setLineWidth(1.8)
     c.drawPath(path, stroke=1, fill=0)
 
-    # תוספת תפר (SA) מקווקו כחול
     if sa_cm > 0:
         sa_pts = offset_polyline_normal(outline, sa_cm)
         sa_path = c.beginPath()
@@ -708,16 +709,15 @@ def draw_blueprint_tile(
         for pt in sa_pts[1:]:
             px, py = to_pt(*pt)
             sa_path.lineTo(px, py)
-        c.setDash(5, 3)
+        c.setDash([5, 3], 0)
         c.setStrokeColor(HexColor("#2563EB"))
         c.setLineWidth(1.0)
         c.drawPath(sa_path, stroke=1, fill=0)
         c.setDash()
 
-    # קו כפל בד (קו-נקודה בולט)
     if fold_label and fold_side:
         c.saveState()
-        c.setDash(8, 3, 2, 3)
+        c.setDash([8, 3, 2, 3], 0)
         c.setStrokeColor(HexColor("#0D9488"))
         c.setLineWidth(1.6)
         if fold_side == "right":
@@ -730,7 +730,6 @@ def draw_blueprint_tile(
             c.line(p_a[0], p_a[1], p_b[0], p_b[1])
         c.restoreState()
 
-    # פנסים
     for seg in dart_lines:
         if len(seg) >= 2:
             dpath = c.beginPath()
@@ -739,13 +738,12 @@ def draw_blueprint_tile(
             for pt in seg[1:]:
                 px, py = to_pt(*pt)
                 dpath.lineTo(px, py)
-            c.setDash(3, 2)
+            c.setDash([3, 2], 0)
             c.setStrokeColor(HexColor("#DC2626"))
             c.setLineWidth(1.1)
             c.drawPath(dpath, stroke=1, fill=0)
             c.setDash()
 
-    # פיקים (בודד / כפול + תווית)
     c.setStrokeColor(HexColor("#0F172A"))
     c.setFillColor(HexColor("#0F172A"))
     c.setLineWidth(1.3)
@@ -761,7 +759,6 @@ def draw_blueprint_tile(
         if note_lbl and (work_x <= p_lbl[0] <= work_x + work_w) and (work_y <= p_lbl[1] <= work_y + work_h):
             c.drawRightString(p_lbl[0] - 2, p_lbl[1] - 2, heb_text(note_lbl, font_name))
 
-    # תיבת מפרט + כיוון חוט בתוך אזור בטוח
     safe_min_x = work_x + overlap_pt * 0.75
     safe_max_x = work_x + work_w - overlap_pt * 0.75
     safe_min_y = work_y + overlap_pt * 0.75
@@ -902,7 +899,6 @@ def main() -> None:
                 c.showPage()
                 page_num += 1
 
-    # עמוד מפרט מסכם מפורט
     c.setFont(font_name, 14)
     c.drawRightString(w - 20 * mm, h - 24 * mm, heb_text("מפרט גזרה, חיתוך, פיקים ובטנות", font_name))
     y_pos = h - 40 * mm
@@ -916,7 +912,10 @@ def main() -> None:
         c.drawRightString(
             w - 24 * mm,
             y_pos,
-            heb_text(f"גזירה: {spec['cut_qty']} | בטנה: {spec['lining_qty']} | פליזלין: {spec['interfacing']}", font_name),
+            heb_text(
+                f"גזירה: {spec['cut_qty']} | בטנה: {spec['lining_qty']} | פליזלין: {spec['interfacing']}",
+                font_name,
+            ),
         )
         y_pos -= 9.5 * mm
         if y_pos < 28 * mm:
