@@ -165,7 +165,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
     quarter_bust = (bust + ease) / 4.0
     quarter_waist = (waist + ease * 0.6) / 4.0
     quarter_hip = (hip + ease * 0.6) / 4.0
-    dart_half = max(min((bust - waist) * 0.05, 1.3), 0.5)
+    dart_half = max(min((bust - waist) * 0.05, 1.2), 0.5)
 
     if part_key in ("fitted_blazer", "bomber_front"):
         w = max(quarter_bust + 2.5, 23.5)
@@ -201,18 +201,18 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         )
         outline.extend([(0.0, 0.0), (0.0, h - neck_drop)])
 
-        # פנס מרכזי מתכנס (קו מרכז + שתי רגליים קצרות, ללא קצה חד בקרקעית)
-        apex_x = w * 0.48
-        apex_y = h * 0.56
-        base_y = h * 0.22
+        # פנס קצר ומרוכז בתוך גוף החזית (ללא גלישה לשול התחתון או לצלבים)
+        apex_x = w * 0.44
+        apex_y = h * 0.52
+        base_y = h * 0.30
         dart_lines = [
             [(apex_x, apex_y), (apex_x, base_y)],
             [(apex_x, apex_y), (apex_x - dart_half, base_y)],
             [(apex_x, apex_y), (apex_x + dart_half, base_y)],
         ]
         notches = [
-            ((w * 0.80, armhole_y + 5.5), (-2.0, 0.0)),
-            ((quarter_waist + 1.2, waist_y), (-2.0, 0.0)),
+            ((w * 0.80, armhole_y + 5.5), (-2.0, 0.0), "שרוול"),
+            ((quarter_waist + 1.2, waist_y), (-2.0, 0.0), "מותן"),
         ]
         return {
             "outline": outline,
@@ -253,7 +253,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         return {
             "outline": outline,
             "dart_lines": [],
-            "notches": [((w * 0.85, armhole_y + 5.0), (-2.0, 0.0))],
+            "notches": [((w * 0.85, armhole_y + 5.0), (-2.0, 0.0), "שרוול")],
             "fold_edge": "קו קיפול גב",
             "grain_axis": "vertical",
         }
@@ -278,9 +278,9 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         outline.extend([(bicep_w - dx, 0.0), (dx, 0.0), (0.0, len_s - cap_h)])
 
         notches = [
-            ((bicep_w * 0.5, len_s + 1.0), (0.0, -2.5)),
-            ((bicep_w * 0.22, len_s - cap_h + 2.0), (1.8, -1.0)),
-            ((bicep_w * 0.82, len_s - cap_h + 2.0), (-1.8, -1.0)),
+            ((bicep_w * 0.5, len_s + 1.0), (0.0, -2.5), "שיא"),
+            ((bicep_w * 0.22, len_s - cap_h + 2.0), (1.8, -1.0), "קדמי"),
+            ((bicep_w * 0.82, len_s - cap_h + 2.0), (-1.8, -1.0), "אחורי"),
         ]
         return {
             "outline": outline,
@@ -303,7 +303,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         return {
             "outline": outline,
             "dart_lines": [],
-            "notches": [((w * 0.5, 0.0), (0.0, 2.0))],
+            "notches": [((w * 0.5, 0.0), (0.0, 2.0), "אמצע")],
             "fold_edge": "קו קיפול צווארון",
             "grain_axis": "horizontal",
         }
@@ -545,7 +545,7 @@ def draw_blueprint_tile(
         c.drawPath(sa_path, stroke=1, fill=0)
         c.setDash()
 
-    # קווי פנס מתכנסים (אדום מקווקו, מופרד מכיוון החוט)
+    # קווי פנס מתכנסים (חתוכים בתוך אזור העבודה הנקי)
     for seg in dart_lines:
         if len(seg) >= 2:
             dpath = c.beginPath()
@@ -561,11 +561,17 @@ def draw_blueprint_tile(
             c.setDash()
 
     c.setStrokeColor(HexColor("#0F172A"))
+    c.setFillColor(HexColor("#334155"))
     c.setLineWidth(1.2)
-    for (nx, ny), (dx, dy) in notches:
+    c.setFont(font_name, 7.5)
+    for item in notches:
+        (nx, ny), (dx, dy) = item[0], item[1]
+        note_lbl = item[2] if len(item) > 2 else ""
         p1 = to_pt(nx, ny)
         p2 = to_pt(nx + dx, ny + dy)
         c.line(p1[0], p1[1], p2[0], p2[1])
+        if note_lbl and (work_x <= p2[0] <= work_x + work_w) and (work_y <= p2[1] <= work_y + work_h):
+            c.drawRightString(p2[0] - 4, p2[1] - 2, heb_text(note_lbl, font_name))
 
     safe_min_x = work_x + overlap_pt * 0.75
     safe_max_x = work_x + work_w - overlap_pt * 0.75
