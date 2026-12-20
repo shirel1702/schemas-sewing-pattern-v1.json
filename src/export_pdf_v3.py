@@ -239,95 +239,85 @@ def _cubic_sample(p0, p1, p2, p3, steps: int = 16) -> list[tuple[float, float]]:
     return pts
 
 
-def build_sa_outline(
+def _is_fold_segment(
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    fold_side: str | None,
+    min_x: float,
+    max_x: float,
+    min_y: float,
+    tol: float = 0.25,
+) -> bool:
+    if fold_side == "left":
+        return abs(x1 - min_x) <= tol and abs(x2 - min_x) <= tol
+    if fold_side == "right":
+        return abs(x1 - max_x) <= tol and abs(x2 - max_x) <= tol
+    if fold_side == "bottom":
+        return abs(y1 - min_y) <= tol and abs(y2 - min_y) <= tol
+    return False
+
+
+def build_sa_segments(
     pts: list[tuple[float, float]],
     sa_cm: float,
     fold_side: str | None = None,
     min_x: float = 0.0,
     max_x: float = 0.0,
     min_y: float = 0.0,
-    max_y: float = 0.0,
-) -> list[tuple[float, float]]:
-    if sa_cm <= 0 or len(pts) < 3:
-        return list(pts)
+) -> list[tuple[tuple[float, float], tuple[float, float]]]:
+    """מחשב מקטעי אופסט חיצוניים נקיים ללא intersect חד וללא SA על צלע כפל בד."""
+    if sa_cm <= 0 or len(pts) < 2:
+        return []
 
-    ring = (
-        pts[:-1]
-        if math.hypot(pts[0][0] - pts[-1][0], pts[0][1] - pts[-1][1]) < 1e-6
-        else list(pts)
-    )
-    cx = sum(p[0] for p in ring) / len(ring)
-    cy = sum(p[1] for p in ring) / len(ring)
+    cx = sum(p[0] for p in pts) / len(pts)
+    cy = sum(p[1] for p in pts) / len(pts)
 
-    n = len(ring)
-    edge_lines: list[tuple[tuple[float, float], tuple[float, float]]] = []
-    for i in range(n):
-        x1, y1 = ring[i]
-        x2, y2 = ring[(i + 1) % n]
+    seg_offsets: list[tuple[tuple[float, float], tuple[float, float], bool]] = []
+    for i in range(len(pts) - 1):
+        x1, y1 = pts[i]
+        x2, y2 = pts[i + 1]
+        if _is_fold_segment(x1, y1, x2, y2, fold_side, min_x, max_x, min_y):
+            seg_offsets.append(((x1, y1), (x2, y2), True))
+            continue
+
         dx, dy = x2 - x1, y2 - y1
         ln = math.hypot(dx, dy)
         if ln < 1e-6:
-            edge_lines.append(((x1, y1), (x2, y2)))
+            seg_offsets.append(((x1, y1), (x2, y2), True))
             continue
+
         nx, ny = dy / ln, -dx / ln
         mx, my = (x1 + x2) * 0.5, (y1 + y2) * 0.5
         if (mx + nx - cx) ** 2 + (my + ny - cy) ** 2 < (mx - nx - cx) ** 2 + (my - ny - cy) ** 2:
             nx, ny = -nx, -ny
 
-        if fold_side == "left" and abs(x1 - min_x) < 0.2 and abs(x2 - min_x) < 0.2:
-            offset = 0.0
-        elif fold_side == "right" and abs(x1 - max_x) < 0.2 and abs(x2 - max_x) < 0.2:
-            offset = 0.0
-        elif fold_side == "bottom" and abs(y1 - min_y) < 0.2 and abs(y2 - min_y) < 0.2:
-            offset = 0.0
-        else:
-            offset = sa_cm
+        seg_offsets.append(((x1 + nx * sa_cm, y1 + ny * sa_cm), (x2 + nx * sa_cm, y2 + ny * sa_cm), False))
 
-        edge_lines.append(
-            ((x1 + nx * offset, y1 + ny * offset), (x2 + nx * offset, y2 + ny * offset))
-        )
+    n = len(seg_offsets)
+    out: list[tuple[tuple[float, float], tuple[float, float]]] = []
+    for i, (a, b, skip) in enumerate(seg_offsets):
+        if skip:
+            continue
+        prev_a, prev_b, prev_skip = seg_offsets[(i - 1) % n]
+        next_a, next_b, next_skip = seg_offsets[(i + 1) % n]
 
-    def intersect(l1, l2):
-        (x1, y1), (x2, y2) = l1
-        (x3, y3), (x4, y4) = l2
-        denom = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4)
-        if abs(denom) < 1e-7:
-            return (x2, y2)
-        px = (
-            (x1 * y2 - y1 * x2) * (x3 - x4) - (x1 - x2) * (x3 * y4 - y3 * x4)
-        ) / denom
-        py = (
-            (x1 * y2 - y1 * x2) * (y3 - y4) - (y1 - y2) * (x3 * y4 - y3 * x4)
-        ) / denom
-        vx, vy = px - x2, py - y2
-        max_miter = sa_cm * 2.2
-        dist = math.hypot(vx, vy)
-        if dist > max_miter and dist > 1e-6:
-            px = x2 + (vx / dist) * max_miter
-            py = y2 + (vy / dist) * max_miter
-        return (px, py)
+        start_pt = a
+        if not prev_skip:
+            d_gap = math.hypot(prev_b[0] - a[0], prev_b[1] - a[1])
+            if d_gap <= sa_cm * 2.2:
+                start_pt = ((prev_b[0] + a[0]) * 0.5, (prev_b[1] + a[1]) * 0.5)
 
-    sa_pts = [intersect(edge_lines[(i - 1) % n], edge_lines[i]) for i in range(n)]
-    sa_pts.append(sa_pts[0])
-    return sa_pts
+        end_pt = b
+        if not next_skip:
+            d_gap = math.hypot(b[0] - next_a[0], b[1] - next_a[1])
+            if d_gap <= sa_cm * 2.2:
+                end_pt = ((b[0] + next_a[0]) * 0.5, (b[1] + next_a[1]) * 0.5)
 
+        out.append((start_pt, end_pt))
 
-def _is_on_fold_edge(
-    x: float,
-    y: float,
-    fold_side: str | None,
-    min_x: float,
-    max_x: float,
-    min_y: float,
-    tol: float = 0.6,
-) -> bool:
-    if fold_side == "left":
-        return abs(x - min_x) <= tol
-    if fold_side == "right":
-        return abs(x - max_x) <= tol
-    if fold_side == "bottom":
-        return abs(y - min_y) <= tol
-    return False
+    return out
 
 
 def _closest_on_polyline(
@@ -384,7 +374,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
     quarter_bust = (bust + ease) / 4.0
     quarter_waist = (waist + ease * 0.6) / 4.0
     quarter_hip = (hip + ease * 0.6) / 4.0
-    dart_half = max(min((bust - waist) * 0.045, 1.2), 0.7)
+    dart_half = max(min((bust - waist) * 0.04, 1.0), 0.65)
     spec = _get_spec(part_key, c)
 
     if part_key in ("fitted_blazer", "bomber_front"):
@@ -423,8 +413,9 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         )
         outline.extend([(0.0, 0.0), (0.0, h - neck_drop)])
 
-        apex_x = w * 0.46
-        apex_y = h * 0.55
+        # פנס פנימי נקי במרכז החזית (רחוק מהשול ומתיבת המפרט)
+        apex_x = w * 0.34
+        apex_y = h * 0.56
         base_y = h * 0.34
         dart_lines = [
             [(apex_x, apex_y), (apex_x - dart_half, base_y)],
@@ -706,7 +697,7 @@ def _draw_fold_xxx_line(
     c.setLineWidth(1.2)
     c.line(ax, ay, bx, by)
 
-    step = 22.0
+    step = 24.0
     count = max(int(dist // step), 1)
     angle_deg = math.degrees(math.atan2(by - ay, bx - ax))
     c.setFont(font_name, 7.2)
@@ -780,6 +771,7 @@ def draw_blueprint_tile(
     clip.rect(work_x, work_y, work_w, work_h)
     c.clipPath(clip, stroke=0)
 
+    # קו תפירה ראשי
     path = c.beginPath()
     x0, y0 = to_pt(*outline[0])
     path.moveTo(x0, y0)
@@ -790,34 +782,27 @@ def draw_blueprint_tile(
     c.setLineWidth(1.8)
     c.drawPath(path, stroke=1, fill=0)
 
+    # SA כחול חלק פר-מקטע (בלי זיגזגים ובלי צלע כפל בד)
     if sa_cm > 0:
-        sa_pts = build_sa_outline(
+        segs = build_sa_segments(
             outline,
             sa_cm,
             fold_side=fold_side,
             min_x=min_x,
             max_x=max_x,
             min_y=min_y,
-            max_y=max_y,
         )
         c.saveState()
         c.setDash([5, 3], 0)
         c.setStrokeColor(HexColor("#2563EB"))
         c.setLineWidth(1.0)
-        for i in range(len(sa_pts) - 1):
-            x1, y1 = sa_pts[i]
-            x2, y2 = sa_pts[i + 1]
-            if (
-                fold_side
-                and _is_on_fold_edge(x1, y1, fold_side, min_x, max_x, min_y)
-                and _is_on_fold_edge(x2, y2, fold_side, min_x, max_x, min_y)
-            ):
-                continue
-            p1 = to_pt(x1, y1)
-            p2 = to_pt(x2, y2)
+        for p1_cm, p2_cm in segs:
+            p1 = to_pt(*p1_cm)
+            p2 = to_pt(*p2_cm)
             c.line(p1[0], p1[1], p2[0], p2[1])
         c.restoreState()
 
+    # סימון כפל בד ב-XXX
     if fold_label and fold_side:
         if fold_side == "left":
             _draw_fold_xxx_line(
@@ -832,6 +817,7 @@ def draw_blueprint_tile(
                 c, to_pt(min_x, min_y), to_pt(max_x, min_y), font_name, (0.0, 5.0)
             )
 
+    # פנסים (אדום)
     for seg in dart_lines:
         if len(seg) >= 2:
             dpath = c.beginPath()
@@ -846,11 +832,12 @@ def draw_blueprint_tile(
             c.drawPath(dpath, stroke=1, fill=0)
             c.setDash()
 
+    # פיקים פנימיים קצרים על קו התפירה
     c.setStrokeColor(HexColor("#0F172A"))
     c.setFillColor(HexColor("#0F172A"))
     c.setLineWidth(1.35)
     c.setFont(font_name, 7.2)
-    notch_len_pt = max(sa_cm * scale_pt_per_cm * 0.5, 4.0)
+    notch_len_pt = max(sa_cm * scale_pt_per_cm * 0.45, 4.0)
     mid_x, mid_y = (min_x + max_x) * 0.5, (min_y + max_y) * 0.5
     for (nx, ny), note_lbl, count in notches:
         (cx, cy), (tx, ty) = _closest_on_polyline(outline, nx, ny)
@@ -878,6 +865,7 @@ def draw_blueprint_tile(
         ):
             c.drawCentredString(lx, ly, heb_text(note_lbl, font_name))
 
+    # כיוון חוט + תיבת מפרט מעוגנת לחלק
     piece_left_pt, _ = to_pt(min_x, min_y)
     piece_right_pt, _ = to_pt(max_x, min_y)
     piece_w_pt = max(piece_right_pt - piece_left_pt, 20.0)
@@ -886,22 +874,11 @@ def draw_blueprint_tile(
     box_w = 96 if is_narrow else max(min(piece_w_pt * 0.86, 112), 84)
     box_h = 31
 
-    safe_min_x = work_x + overlap_pt * 0.65
-    safe_max_x = work_x + work_w - overlap_pt * 0.65
-    safe_min_y = work_y + overlap_pt * 0.65
-    safe_max_y = work_y + work_h - overlap_pt * 0.65
-
     if is_narrow:
-        gcx = min(
-            max(piece_right_pt + box_w * 0.5 + 10, safe_min_x + box_w * 0.5 + 4),
-            safe_max_x - box_w * 0.5 - 4,
-        )
-        _, gcy = to_pt((min_x + max_x) * 0.5, (min_y + max_y) * 0.28)
-        gcy = max(min(gcy, safe_max_y - 46), safe_min_y + box_h + 16)
+        gcx, gcy = to_pt(max_x + 2.2, (min_y + max_y) * 0.25)
+        gcx += box_w * 0.5
     else:
-        gcx, gcy = to_pt((min_x + max_x) * 0.5, (min_y + max_y) * 0.56)
-        gcx = max(min(gcx, safe_max_x - box_w / 2 - 4), safe_min_x + box_w / 2 + 4)
-        gcy = max(min(gcy, safe_max_y - 46), safe_min_y + box_h + 14)
+        gcx, gcy = to_pt((min_x + max_x) * 0.48, (min_y + max_y) * 0.56)
 
     c.setStrokeColor(HexColor("#475569"))
     c.setFillColor(HexColor("#0F172A"))
@@ -923,10 +900,8 @@ def draw_blueprint_tile(
         c.drawCentredString(gcx, gcy + half_len + 5, heb_text("כיוון חוט", font_name))
         box_y = gcy - half_len - 38
 
-    box_y = max(min(box_y, safe_max_y - box_h - 4), safe_min_y + 4)
-
     if is_narrow:
-        anchor_x = min(max(piece_right_pt, safe_min_x + 4), safe_max_x - 4)
+        anchor_x = piece_right_pt
         c.saveState()
         c.setDash([2, 2], 0)
         c.setStrokeColor(HexColor("#64748B"))
