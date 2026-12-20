@@ -66,6 +66,18 @@ def build_panels(cfg: dict) -> list[dict]:
     sa = float(c["seam_allowance_cm"])
     panel_count = int(c["panel_count"])
 
+    if garment_type == "fitted_blazer" and block_garments is not None:
+        panel = block_garments.build_fitted_blazer_panel(
+            bust_cm=float(m.get("bust_cm", 75.0)),
+            waist_cm=waist,
+            hip_cm=hip,
+            length_cm=length,
+            seam_allowance_cm=sa,
+            panel_count=panel_count,
+            ease_cm=float(m.get("ease_cm", 4.0)),
+        )
+        return [panel]
+
     if garment_type == "balloon_skirt" and block_garments is not None:
         panel = block_garments.build_balloon_skirt_panel(
             waist_cm=waist,
