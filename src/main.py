@@ -22,85 +22,59 @@ except Exception as exc:
     build_shopping_list = None
     build_sewing_steps = None
 
-DEFAULT_CONFIG = {
-    "title": "Custom Balloon Skirt",
-    "garment_type": "balloon_skirt",
-    "measurements": {
-        "bust_cm": 75.0,
-        "waist_cm": 70.0,
-        "hip_cm": 90.0,
-        "skirt_length_cm": 55.0,
-        "ease_cm": 0.0,
-        "puff_factor": 1.35,
-    },
-    "construction": {
-        "seam_allowance_cm": 1.5,
-        "panel_count": 4,
-        "has_lining": True,
-    },
-}
-
 
 def load_config(path: str = "config/measurements.json") -> dict:
     p = Path(path)
     if not p.exists():
-        return DEFAULT_CONFIG
+        return {
+            "title": "Custom Garment",
+            "garment_type": "circle_skirt",
+            "measurements": {},
+            "construction": {"seam_allowance_cm": 1.5, "panel_count": 4, "has_lining": True},
+        }
     loaded = json.loads(p.read_text(encoding="utf-8"))
-    merged_m = {**DEFAULT_CONFIG["measurements"], **loaded.get("measurements", {})}
-    merged_c = {**DEFAULT_CONFIG["construction"], **loaded.get("construction", {})}
     return {
-        "title": loaded.get("title", DEFAULT_CONFIG["title"]),
-        "garment_type": loaded.get("garment_type", "circle_skirt"),
-        "measurements": merged_m,
-        "construction": merged_c,
+        "title": loaded.get("title", "Custom Garment"),
+        "garment_type": loaded.get("garment_type", "custom"),
+        "measurements": loaded.get("measurements", {}),
+        "construction": loaded.get("construction", {}),
     }
 
 
+def _num(d: dict, keys: list[str], default: float = 0.0) -> float:
+    for k in keys:
+        if k in d and d[k] is not None:
+            return float(d[k])
+    return default
+
+
 def build_panels(cfg: dict) -> list[dict]:
-    garment_type = cfg.get("garment_type", "circle_skirt")
-    m = cfg["measurements"]
-    c = cfg["construction"]
-    waist = float(m["waist_cm"]) + float(m.get("ease_cm", 0.0))
-    hip = float(m["hip_cm"])
-    length = float(m["skirt_length_cm"])
-    sa = float(c["seam_allowance_cm"])
-    panel_count = int(c["panel_count"])
+    garment_type = str(cfg.get("garment_type", "custom")).lower()
+    m = cfg.get("measurements", {})
+    c = cfg.get("construction", {})
 
-    if garment_type == "fitted_blazer" and block_garments is not None:
-        panel = block_garments.build_fitted_blazer_panel(
-            bust_cm=float(m.get("bust_cm", 75.0)),
-            waist_cm=waist,
-            hip_cm=hip,
-            length_cm=length,
-            seam_allowance_cm=sa,
-            panel_count=panel_count,
-            ease_cm=float(m.get("ease_cm", 4.0)),
-        )
-        return [panel]
+    bust = _num(m, ["bust_cm", "chest_cm"], 0.0)
+    waist = _num(m, ["waist_cm"], 0.0) + _num(m, ["ease_cm"], 0.0)
+    hip = _num(m, ["hip_cm"], 0.0)
+    length = _num(m, ["length_cm", "skirt_length_cm", "garment_length_cm"], 55.0)
+    sa = _num(c, ["seam_allowance_cm"], 1.5)
+    panel_count = max(int(_num(c, ["panel_count"], 4)), 1)
 
-    if garment_type == "balloon_skirt" and block_garments is not None:
-        panel = block_garments.build_balloon_skirt_panel(
-            waist_cm=waist,
-            hip_cm=hip,
-            length_cm=length,
-            seam_allowance_cm=sa,
-            panel_count=panel_count,
-            puff_factor=float(m.get("puff_factor", 1.35)),
-        )
-        return [panel]
+    if block_garments is not None:
+        if "blazer" in garment_type or "jacket" in garment_type:
+            fn = getattr(block_garments, "build_fitted_blazer_panel", None)
+            if callable(fn):
+                return [fn(bust_cm=bust or waist, waist_cm=waist, hip_cm=hip or waist, length_cm=length, seam_allowance_cm=sa, panel_count=panel_count, ease_cm=_num(m, ["ease_cm"], 4.0))]
+        if "corset" in garment_type or "bustier" in garment_type:
+            fn = getattr(block_garments, "build_corset_panel", None)
+            if callable(fn):
+                return [fn(waist_cm=waist, hip_cm=hip or waist, length_cm=length, seam_allowance_cm=sa, panel_count=panel_count, bust_cm=bust or waist)]
+        if "balloon" in garment_type or "puff" in garment_type:
+            fn = getattr(block_garments, "build_balloon_skirt_panel", None)
+            if callable(fn):
+                return [fn(waist_cm=waist, hip_cm=hip or waist, length_cm=length, seam_allowance_cm=sa, panel_count=panel_count, puff_factor=_num(m, ["puff_factor"], 1.35))]
 
-    if garment_type == "corset_panel" and block_garments is not None:
-        panel = block_garments.build_corset_panel(
-            waist_cm=waist,
-            hip_cm=hip,
-            length_cm=length,
-            seam_allowance_cm=sa,
-            panel_count=panel_count,
-            bust_cm=float(m.get("bust_cm", 75.0)),
-        )
-        return [panel]
-
-    fn = getattr(block_skirt, "build_circle_skirt_panel", None)
+    fn = getattr(block_skirt, "build_circle_skirt_panel", None) if block_skirt else None
     if callable(fn):
         sig = inspect.signature(fn)
         kwargs = {}
@@ -116,17 +90,16 @@ def build_panels(cfg: dict) -> list[dict]:
             if k in sig.parameters:
                 kwargs[k] = v
         panel = fn(**kwargs) if kwargs else fn()
-    else:
-        panel = {"panel_id": "P1", "name": "Circle Skirt", "geometry": {}}
+        return [panel] if isinstance(panel, dict) else panel
 
-    return [panel] if isinstance(panel, dict) else panel
+    return [{"panel_id": "P1", "name": cfg.get("title", "Custom Panel"), "geometry": {}}]
 
 
 def main() -> None:
     cfg = load_config()
-    garment_type = cfg.get("garment_type", "circle_skirt")
-    m = cfg["measurements"]
-    c = cfg["construction"]
+    garment_type = cfg.get("garment_type", "custom")
+    m = cfg.get("measurements", {})
+    c = cfg.get("construction", {})
     panels = build_panels(cfg)
 
     shopping_list = build_shopping_list(garment_type, m, c) if build_shopping_list else []
