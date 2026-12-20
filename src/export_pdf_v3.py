@@ -44,13 +44,13 @@ def _notch_labels_for_panel(panel: dict) -> dict[str, str]:
         return {"top": "Bust/Princess Top", "bottom": "Hem", "left": "Notch 1 <- CF", "right": "Notch 2 -> CB"}
     if pid == "CB":
         return {"top": "Back Top", "bottom": "Hem", "left": "Notch 2 <- CP", "right": "CB Seam/Zip"}
-    if pid in ("BF", "BS", "BB"):
+    if pid in ("BF", "BS", "BS2", "BB"):
         return {"top": "Shoulder/Armscye", "bottom": "Jacket Hem", "left": "Notch A (Match)", "right": "Notch B (Match)"}
     if pid in ("SL", "SLV"):
         return {"top": "Crown Notch (x2)", "bottom": "Cuff Hem", "left": "Front Seam (x1)", "right": "Back Seam (x2)"}
     if "COL" in pid:
         return {"top": "Outer Edge", "bottom": "Neckline Join", "left": "Center Back", "right": "Center Front"}
-    if "FAC" in pid:
+    if "FAC" in pid or "BUSTF" in pid:
         return {"top": "Edge Join", "bottom": "Turn-back Line", "left": "Inner Edge", "right": "Outer Seam"}
     if "WB" in pid:
         return {"top": "Top Waist", "bottom": "Skirt Join", "left": "Center Front", "right": "Center Back"}
@@ -247,6 +247,71 @@ def _draw_arc_panel(c: canvas.Canvas, panel: dict, page_w: float, page_h: float)
     c.drawString(margin, leg_y, f"Radii from data: waist ~{r_in_mm/10:.1f} cm, hem ~{r_out_mm/10:.1f} cm")
 
 
+def _draw_panel_tile_sheets(c: canvas.Canvas, panel: dict, default_sa_cm: float, page_w: float, page_h: float, max_sheets_per_panel: int = 12) -> None:
+    geom = panel.get("geometry", {})
+    w_mm = float(geom.get("width_mm", 200.0))
+    h_mm = float(geom.get("height_mm", 300.0))
+    sa_cm = float(panel.get("seam_allowance", {}).get("default_value", default_sa_cm))
+    sa_mm = sa_cm * 10.0
+
+    total_w_mm = w_mm + sa_mm * 2.0
+    total_h_mm = h_mm + sa_mm * 2.0
+    grid = compute_a4_grid(width_mm=total_w_mm, height_mm=total_h_mm, overlap_mm=15.0, margin_mm=10.0)
+    tiles = grid.get("tiles", [])[:max_sheets_per_panel]
+    if not tiles:
+        return
+
+    margin = mm(12)
+    frame_x = margin
+    frame_y = mm(24)
+    frame_w = page_w - 2 * margin
+    frame_h = page_h - mm(54)
+
+    for tile in tiles:
+        tx0, tx1 = float(tile["x0_mm"]), float(tile["x1_mm"])
+        ty0, ty1 = float(tile["y0_mm"]), float(tile["y1_mm"])
+        tw = max(tx1 - tx0, 1.0)
+        th = max(ty1 - ty0, 1.0)
+
+        c.setFont("Helvetica-Bold", 11)
+        c.drawString(margin, page_h - mm(18), f"1:1 Tile {panel.get('panel_id', 'P')} - {tile['label']} ({panel.get('name', '')})")
+        c.setFont("Helvetica", 8.5)
+        c.drawString(
+            margin,
+            page_h - mm(27),
+            f"Overlap: 1.5 cm | X: {tx0:.0f}-{tx1:.0f} mm | Y: {ty0:.0f}-{ty1:.0f} mm | Grid: {grid['rows']}x{grid['cols']}",
+        )
+
+        # מסגרת דף ההדבקה + סימני יישור בפינות
+        c.saveState()
+        c.setStrokeColorRGB(0.65, 0.65, 0.65)
+        c.setLineWidth(0.8)
+        c.rect(frame_x, frame_y, frame_w, frame_h)
+        c.setDash(3, 3)
+        c.setStrokeColorRGB(0.8, 0.2, 0.2)
+
+        ix0 = max(tx0, sa_mm)
+        ix1 = min(tx1, sa_mm + w_mm)
+        iy0 = max(ty0, sa_mm)
+        iy1 = min(ty1, sa_mm + h_mm)
+        if ix1 > ix0 and iy1 > iy0:
+            rx = frame_x + ((ix0 - tx0) / tw) * frame_w
+            ry = frame_y + ((iy0 - ty0) / th) * frame_h
+            rw = ((ix1 - ix0) / tw) * frame_w
+            rh = ((iy1 - iy0) / th) * frame_h
+            c.setDash()
+            c.setStrokeColorRGB(0.1, 0.2, 0.6)
+            c.setLineWidth(1.4)
+            c.rect(rx, ry, rw, rh)
+        c.restoreState()
+
+        # סימני חפיפה (15 מ"מ) בצידי הדף
+        c.setFont("Helvetica", 7.5)
+        c.drawString(frame_x + mm(2), frame_y + frame_h - mm(6), "Glue/Overlap margin 15mm")
+        c.drawString(frame_x + mm(2), frame_y + mm(3), f"SA: {sa_cm} cm | Matches adjacent R/C sheet")
+        c.showPage()
+
+
 def _compute_dynamic_bbox_mm(panels: list[dict], default_sa_cm: float) -> tuple[float, float]:
     max_w = 600.0
     max_h = 600.0
@@ -352,6 +417,10 @@ def export_pattern_pdf(
         )
         ty -= mm(5)
     c.showPage()
+
+    # דפי הדבקה ממוספרים (R1C1, R1C2...) לכל פאנל
+    for panel in panels:
+        _draw_panel_tile_sheets(c, panel, sa_val, page_w, page_h, max_sheets_per_panel=8)
 
     margin = mm(16)
     y = page_h - mm(22)
