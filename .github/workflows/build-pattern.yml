@@ -2,6 +2,11 @@ name: Build Sewing Pattern
 
 on:
   workflow_dispatch:
+    inputs:
+      garment_prompt:
+        description: "Optional description (e.g. fitted waist blazer, corset, balloon skirt)"
+        required: false
+        type: string
   push:
     branches:
       - main
@@ -23,6 +28,13 @@ jobs:
 
       - name: Install PDF dependency
         run: pip install reportlab
+
+      - name: Optional AI intake from prompt
+        if: inputs.garment_prompt != '' && env.GEMINI_API_KEY != ''
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GARMENT_PROMPT: ${{ inputs.garment_prompt }}
+        run: python src/ai_intake.py
 
       - name: Run pattern generator
         run: |
