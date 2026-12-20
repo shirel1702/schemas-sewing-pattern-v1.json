@@ -1,30 +1,811 @@
-def compute_sa_geometry(outline: list[tuple[float, float]], sa_cm: float, fold_side: str | None):
-    """מייצר קו תוספת תפר רציף ונקי בעזרת Shapely בלי חיתוך מסכה שיוצר זיגזגים."""
+import json
+import math
+import os
+import re
+from pathlib import Path
+
+from reportlab.lib.colors import HexColor, black
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen import canvas
+from shapely.geometry import LineString, Polygon
+from shapely.ops import unary_union
+
+INPUT_JSON = Path("output/pattern.json")
+FALLBACK_CONFIG_JSON = Path("config/measurements.json")
+OUTPUT_PDF = Path("output/pattern_A4.pdf")
+OUTPUT_SVG = Path("output/pattern_master.svg")
+
+PT_PER_CM = 28.3464567
+
+HEBREW_PART_LABELS = {
+    "bomber_front": "חזית בומבר (עם פנס ורוכסן)",
+    "bomber_back": "גב בומבר",
+    "fitted_blazer": "גוף ג'קט / בומבר (חזית + גב)",
+    "bomber_collar": "צווארון בומבר",
+    "collar": "צווארון",
+    "sleeve": "שרוול (עם ראש שרוול)",
+    "rib_cuff_band": "ריב / מנג'ט",
+    "front_facing": "עיבוד קדמי (פייסינג)",
+    "waistband": "חגורה",
+    "corset_panel": "פאנל מחוך",
+}
+
+PART_SPECS = {
+    "bomber_front": {
+        "fabric_qty": "x2",
+        "lining_qty": "x2",
+        "interfacing_flag": "כן (מלא / רוכסן)",
+        "interfacing_detail": "פליזלין מלא / באקרם לפס רוכסן",
+        "fold": None,
+        "fold_side": None,
+        "grain_axis": "vertical",
+    },
+    "bomber_back": {
+        "fabric_qty": "x1",
+        "lining_qty": "x1",
+        "interfacing_flag": "חלקי (כתפיים/צוואר)",
+        "interfacing_detail": "פליזלין עליון (כתפיים/צוואר)",
+        "fold": "כפל בד",
+        "fold_side": "left",
+        "grain_axis": "vertical",
+    },
+    "sleeve": {
+        "fabric_qty": "x2",
+        "lining_qty": "x2",
+        "interfacing_flag": "חלקי (מכפלת)",
+        "interfacing_detail": 'פליזלין מכפלת שרוול (3 ס"מ)',
+        "fold": None,
+        "fold_side": None,
+        "grain_axis": "vertical",
+    },
+    "bomber_collar": {
+        "fabric_qty": "x1",
+        "lining_qty": "x1",
+        "interfacing_flag": "כן (2 צדדים)",
+        "interfacing_detail": "פליזלין אריג בינוני (2 צדדים)",
+        "fold": "כפל בד",
+        "fold_side": "bottom",
+        "grain_axis": "horizontal",
+    },
+    "front_facing": {
+        "fabric_qty": "x2",
+        "lining_qty": "ללא",
+        "interfacing_flag": "כן (חובה)",
+        "interfacing_detail": "פליזלין מלא (חובה)",
+        "fold": None,
+        "fold_side": None,
+        "grain_axis": "vertical",
+    },
+}
+
+FONT_CANDIDATES = [
+    "assets/fonts/NotoSansHebrew-Regular.ttf",
+    "assets/fonts/Rubik-Regular.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSansHebrew-Regular.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+]
+
+
+def register_hebrew_font() -> str:
+    for candidate in FONT_CANDIDATES:
+        if os.path.exists(candidate):
+            try:
+                pdfmetrics.registerFont(TTFont("HebFont", candidate))
+                return "HebFont"
+            except Exception:
+                continue
+    return "Helvetica"
+
+
+def _swap_parens(text: str) -> str:
+    return text.translate(str.maketrans({"(": ")", ")": "("}))
+
+
+def _reverse_hebrew_runs(text: str) -> str:
+    tokens = re.split(r"(\s+|[()|—\-]+)", text)
+    out = []
+    heb_buf = []
+
+    def flush_heb() -> None:
+        if heb_buf:
+            out.append("".join(heb_buf)[::-1])
+            heb_buf.clear()
+
+    for tok in tokens:
+        if not tok:
+            continue
+        if re.search(r"[\u0590-\u05FF]", tok):
+            heb_buf.append(tok)
+        elif tok.isspace() and heb_buf:
+            heb_buf.append(tok)
+        else:
+            flush_heb()
+            out.append(tok)
+    flush_heb()
+    return _swap_parens("".join(reversed(out)))
+
+
+def heb_text(text: str, font_name: str) -> str:
+    if not text or font_name == "Helvetica":
+        return text.encode("ascii", "replace").decode("ascii") if text else ""
+    if not re.search(r"[\u0590-\u05FF]", text):
+        return text
+    try:
+        from bidi.algorithm import get_display  # type: ignore
+
+        return _swap_parens(get_display(text))
+    except Exception:
+        return _reverse_hebrew_runs(text)
+
+
+def load_pattern_data() -> dict:
+    if INPUT_JSON.exists():
+        return json.loads(INPUT_JSON.read_text(encoding="utf-8"))
+    cfg = (
+        json.loads(FALLBACK_CONFIG_JSON.read_text(encoding="utf-8"))
+        if FALLBACK_CONFIG_JSON.exists()
+        else {}
+    )
+    return {
+        "title": cfg.get("title") or cfg.get("prompt") or "בומבר מזמש שוקולד",
+        "garment_type": cfg.get("garment_type") or "bomber_jacket",
+        "blocks": cfg.get("blocks") or ["fitted_blazer"],
+        "extras": cfg.get("extras") or ["bomber_collar", "sleeve", "front_facing"],
+        "measurements": cfg.get("measurements")
+        or {"bust_cm": 81, "waist_cm": 70, "hip_cm": 90, "length_cm": 58, "ease_cm": 6.0},
+        "construction": cfg.get("construction")
+        or {"seam_allowance_cm": 1.5, "has_lining": True},
+    }
+
+
+def _cubic_sample(p0, p1, p2, p3, steps: int = 24) -> list[tuple[float, float]]:
+    pts = []
+    for i in range(steps + 1):
+        t = i / steps
+        mt = 1.0 - t
+        x = (
+            (mt**3) * p0[0]
+            + 3 * (mt**2) * t * p1[0]
+            + 3 * mt * (t**2) * p2[0]
+            + (t**3) * p3[0]
+        )
+        y = (
+            (mt**3) * p0[1]
+            + 3 * (mt**2) * t * p1[1]
+            + 3 * mt * (t**2) * p2[1]
+            + (t**3) * p3[1]
+        )
+        pts.append((x, y))
+    return pts
+
+
+def _get_spec(part_key: str, c_cfg: dict) -> dict:
+    base = dict(
+        PART_SPECS.get(
+            part_key,
+            {
+                "fabric_qty": "x2",
+                "lining_qty": "x2",
+                "interfacing_flag": "לפי בד",
+                "interfacing_detail": "פליזלין קל לפי בד",
+                "fold": None,
+                "fold_side": None,
+                "grain_axis": "vertical",
+            },
+        )
+    )
+    if not c_cfg.get("has_lining", True):
+        base["lining_qty"] = "ללא"
+    return base
+
+
+def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
+    bust = float(m.get("bust_cm", 81))
+    waist = float(m.get("waist_cm", 70))
+    hip = float(m.get("hip_cm", 90))
+    length = float(m.get("length_cm", 58))
+    ease = float(m.get("ease_cm", 6.0))
+
+    quarter_bust = (bust + ease) / 4.0
+    quarter_waist = (waist + ease * 0.6) / 4.0
+    quarter_hip = (hip + ease * 0.6) / 4.0
+    spec = _get_spec(part_key, c)
+
+    if part_key in ("fitted_blazer", "bomber_front"):
+        w = max(quarter_bust + 2.5, 23.5)
+        h = max(length, 54.0)
+        neck_w, neck_drop = 7.2, 8.2
+        shoulder_y = h - 3.6
+        armhole_y = h * 0.63
+        waist_y = h * 0.45
+
+        outline = []
+        outline.extend(
+            _cubic_sample(
+                (0.0, h - neck_drop), (0.0, h - 1.2), (neck_w * 0.55, h), (neck_w, h), 14
+            )
+        )
+        outline.append((w * 0.86, shoulder_y))
+        outline.extend(
+            _cubic_sample(
+                (w * 0.86, shoulder_y),
+                (w * 1.04, shoulder_y - 7.0),
+                (w * 0.76, armhole_y + 3.0),
+                (w * 0.78, armhole_y),
+                18,
+            )
+        )
+        outline.extend(
+            _cubic_sample(
+                (w * 0.78, armhole_y),
+                (w * 0.73, waist_y + 3.0),
+                (quarter_waist + 1.4, waist_y),
+                (quarter_hip + 1.8, 0.0),
+                16,
+            )
+        )
+        outline.extend([(0.0, 0.0), (0.0, h - neck_drop)])
+
+        dart_lines = [
+            [(w * 0.34, h * 0.56), (w * 0.34 - 0.85, h * 0.34)],
+            [(w * 0.34, h * 0.56), (w * 0.34 + 0.85, h * 0.34)],
+        ]
+        notches = [
+            ((w * 0.85, armhole_y + 5.5), "פיק שרוול", 1),
+            ((quarter_waist + 1.5, waist_y), "פיק מותן", 1),
+            ((0.0, h * 0.50), "פיק רוכסן", 1),
+        ]
+        return {"outline": outline, "dart_lines": dart_lines, "notches": notches, "spec": spec}
+
+    if part_key == "bomber_back":
+        w = max(quarter_bust + 3.0, 24.5)
+        h = max(length, 54.0)
+        neck_w = 7.6
+        shoulder_y = h - 2.4
+        armhole_y = h * 0.65
+        waist_y = h * 0.45
+
+        outline = [(0.0, h - 2.2), (neck_w, h), (w * 0.88, shoulder_y)]
+        outline.extend(
+            _cubic_sample(
+                (w * 0.88, shoulder_y),
+                (w * 1.05, shoulder_y - 6.0),
+                (w * 0.82, armhole_y + 2.0),
+                (w * 0.84, armhole_y),
+                16,
+            )
+        )
+        outline.extend(
+            _cubic_sample(
+                (w * 0.84, armhole_y),
+                (w * 0.80, waist_y),
+                (quarter_hip + 2.0, 6.0),
+                (quarter_hip + 2.2, 0.0),
+                16,
+            )
+        )
+        outline.extend([(0.0, 0.0), (0.0, h - 2.2)])
+        notches = [
+            ((w * 0.90, armhole_y + 5.0), "פיק כפול גב", 2),
+            ((quarter_hip * 0.92, waist_y), "מותן", 1),
+        ]
+        return {"outline": outline, "dart_lines": [], "notches": notches, "spec": spec}
+
+    if part_key == "sleeve":
+        cap_h = max(bust * 0.175, 13.5)
+        bicep_w = max(bust * 0.43, 34.0)
+        cuff_w = max(waist * 0.34, 23.0)
+        len_s = max(length * 0.96, 54.0)
+        dx = (bicep_w - cuff_w) / 2.0
+        outline = [(0.0, len_s - cap_h)]
+        outline.extend(
+            _cubic_sample(
+                (0.0, len_s - cap_h),
+                (bicep_w * 0.24, len_s + 1.5),
+                (bicep_w * 0.76, len_s + 1.5),
+                (bicep_w, len_s - cap_h),
+                28,
+            )
+        )
+        outline.extend([(bicep_w - dx, 0.0), (dx, 0.0), (0.0, len_s - cap_h)])
+        notches = [
+            ((bicep_w * 0.5, len_s + 1.5), "שיא ראש", 1),
+            ((bicep_w * 0.16, len_s - cap_h + 0.8), "פיק 1 (חזית)", 1),
+            ((bicep_w * 0.94, len_s - cap_h + 1.2), "פיק 2 (גב)", 2),
+        ]
+        return {"outline": outline, "dart_lines": [], "notches": notches, "spec": spec}
+
+    if "collar" in part_key:
+        w = max(waist * 0.68, 44.0)
+        h = 9.0
+        outline = []
+        outline.extend(
+            _cubic_sample((0.0, 0.0), (w * 0.33, -1.6), (w * 0.67, -1.6), (w, 0.0), 18)
+        )
+        outline.append((w * 1.03, h))
+        outline.extend(
+            _cubic_sample(
+                (w * 1.03, h), (w * 0.67, h + 2.2), (w * 0.33, h + 2.2), (-w * 0.03, h), 18
+            )
+        )
+        outline.append((0.0, 0.0))
+        notches = [((w * 0.5, -1.0), "פיק אמצע", 1)]
+        return {"outline": outline, "dart_lines": [], "notches": notches, "spec": spec}
+
+    if part_key == "front_facing":
+        w = 8.5
+        h = max(length - 2.0, 52.0)
+        outline = [
+            (0.0, 0.0),
+            (w, 0.0),
+            (w - 1.2, h * 0.78),
+            (w * 0.65, h),
+            (0.0, h - 7.5),
+            (0.0, 0.0),
+        ]
+        notches = [((0.0, h * 0.50), "פיק רוכסן", 1)]
+        return {"outline": outline, "dart_lines": [], "notches": notches, "spec": spec}
+
+    w = max(quarter_bust * 0.65, 16.0)
+    h = max(length * 0.55, 24.0)
+    return {
+        "outline": [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h), (0.0, 0.0)],
+        "dart_lines": [],
+        "notches": [],
+        "spec": spec,
+    }
+
+
+def compute_sa_polylines(
+    outline: list[tuple[float, float]], sa_cm: float, fold_side: str | None
+) -> list[list[tuple[float, float]]]:
+    """מחזיר קווי SA רציפים (פוליליינים) עגולים ויציבים, ללא SA על צלע כפל בד."""
     if sa_cm <= 0 or len(outline) < 4:
         return []
     poly = Polygon(outline)
     if not poly.is_valid:
         poly = poly.buffer(0)
-
-    outer = poly.buffer(sa_cm, join_style=1, mitre_limit=2.0, resolution=16)
-    if not outer.is_valid or outer.is_empty:
+    outer = poly.buffer(sa_cm, join_style=1, resolution=20)
+    if outer.is_empty:
         return []
 
     minx, miny, maxx, maxy = poly.bounds
     coords = list(outer.exterior.coords)
+    polylines: list[list[tuple[float, float]]] = []
+    cur: list[tuple[float, float]] = []
 
-    # משאיר רק קטעים שאינם מעבר לצלע כפל הבד
-    tol = 0.08
-    lines = []
-    for i in range(len(coords) - 1):
-        a, b = coords[i], coords[i + 1]
-        mid_x = (a[0] + b[0]) * 0.5
-        mid_y = (a[1] + b[1]) * 0.5
-        if fold_side == "left" and mid_x < minx + tol:
-            continue
-        if fold_side == "right" and mid_x > maxx - tol:
-            continue
-        if fold_side == "bottom" and mid_y < miny + tol:
-            continue
-        lines.append((a, b))
-    return lines
+    def is_fold_pt(x: float, y: float) -> bool:
+        tol = max(sa_cm * 0.25, 0.2)
+        if fold_side == "left" and x <= minx + tol:
+            return True
+        if fold_side == "right" and x >= maxx - tol:
+            return True
+        if fold_side == "bottom" and y <= miny + tol:
+            return True
+        return False
+
+    for pt in coords:
+        if fold_side and is_fold_pt(pt[0], pt[1]):
+            if len(cur) >= 2:
+                polylines.append(cur)
+            cur = []
+        else:
+            cur.append((pt[0], pt[1]))
+    if len(cur) >= 2:
+        polylines.append(cur)
+
+    # חיבור קצוות אם הקו עוטף את נקודת ההתחלה/סיום
+    if len(polylines) >= 2:
+        first, last = polylines[0], polylines[-1]
+        if math.hypot(first[0][0] - last[-1][0], first[0][1] - last[-1][1]) < sa_cm * 0.6:
+            polylines[0] = last + first[1:]
+            polylines.pop()
+
+    return polylines
+
+
+def export_master_svg(prepared: list, sa_cm: float) -> None:
+    cursor_x = 4.0
+    parts_svg = []
+    max_h = 30.0
+    for part_key, geom, _, _, _ in prepared:
+        outline = geom["outline"]
+        minx = min(p[0] for p in outline)
+        maxx = max(p[0] for p in outline)
+        miny = min(p[1] for p in outline)
+        maxy = max(p[1] for p in outline)
+        w_cm = maxx - minx
+        h_cm = maxy - miny
+        max_h = max(max_h, h_cm + 8.0)
+
+        pts_str = " ".join(
+            f"{cursor_x + (x - minx) * 10:.1f},{(maxy - y + 4.0) * 10:.1f}" for x, y in outline
+        )
+        parts_svg.append(
+            f'<polygon points="{pts_str}" fill="none" stroke="#0f172a" stroke-width="1.5"/>'
+        )
+
+        for pl in compute_sa_polylines(outline, sa_cm, geom["spec"].get("fold_side")):
+            d_str = " ".join(
+                f"{'M' if i == 0 else 'L'} {cursor_x + (x - minx) * 10:.1f},{(maxy - y + 4.0) * 10:.1f}"
+                for i, (x, y) in enumerate(pl)
+            )
+            parts_svg.append(
+                f'<path d="{d_str}" fill="none" stroke="#2563eb" stroke-width="1.1" stroke-dasharray="4,3"/>'
+            )
+
+        for seg in geom.get("dart_lines") or []:
+            x1, y1 = cursor_x + (seg[0][0] - minx) * 10, (maxy - seg[0][1] + 4.0) * 10
+            x2, y2 = cursor_x + (seg[1][0] - minx) * 10, (maxy - seg[1][1] + 4.0) * 10
+            parts_svg.append(
+                f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="#dc2626" stroke-width="1.2" stroke-dasharray="3,2"/>'
+            )
+
+        cursor_x += (w_cm + sa_cm * 2 + 5.0) * 10
+
+    OUTPUT_SVG.parent.mkdir(parents=True, exist_ok=True)
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {cursor_x:.1f} {max_h * 10:.1f}">'
+        + "".join(parts_svg)
+        + "</svg>"
+    )
+    OUTPUT_SVG.write_text(svg, encoding="utf-8")
+
+
+def draw_calibration_page(c: canvas.Canvas, data: dict, font_name: str, total_pages: int) -> None:
+    w, h = A4
+    m = data.get("measurements", {})
+    c_cfg = data.get("construction", {})
+    c.setFont(font_name, 14)
+    c.drawRightString(
+        w - 22 * mm, h - 20 * mm, heb_text(f"עמוד כיול 1/{total_pages} — הדפסה ב-100%", font_name)
+    )
+    c.setFont(font_name, 10)
+    c.drawRightString(
+        w - 22 * mm, h - 28 * mm, heb_text(f"גזרה: {data.get('title', 'בומבר')}", font_name)
+    )
+    c.setFont(font_name, 9)
+    c.drawRightString(
+        w - 22 * mm,
+        h - 35 * mm,
+        f"Bust: {m.get('bust_cm', 81)} | Waist: {m.get('waist_cm', 70)} | Hip: {m.get('hip_cm', 90)} | SA: {c_cfg.get('seam_allowance_cm', 1.5)} cm",
+    )
+    c.setLineWidth(1.5)
+    c.rect(22 * mm, h - 146 * mm, 100 * mm, 100 * mm)
+    c.setFont(font_name, 11)
+    c.drawString(28 * mm, h - 96 * mm, "10cm x 10cm")
+    c.showPage()
+
+
+def draw_header_and_overlap(
+    c: canvas.Canvas,
+    page_num: int,
+    total_pages: int,
+    row_idx: int,
+    col_idx: int,
+    rows: int,
+    cols: int,
+    part_key: str,
+    spec: dict,
+    font_name: str,
+    work_x: float,
+    work_y: float,
+    work_w: float,
+    work_h: float,
+    overlap_pt: float,
+) -> None:
+    w, h = A4
+    part_he = HEBREW_PART_LABELS.get(part_key, part_key)
+    c.saveState()
+    c.setStrokeColor(HexColor("#334155"))
+    c.setFillColor(HexColor("#F8FAFC"))
+    c.rect(12 * mm, h - 32 * mm, w - 24 * mm, 24 * mm, fill=1, stroke=1)
+    c.setFillColor(black)
+    c.setFont(font_name, 9.8)
+    c.drawRightString(
+        w - 34 * mm,
+        h - 16.5 * mm,
+        heb_text(f"דף {page_num}/{total_pages} | {part_he} | R{row_idx}-C{col_idx}", font_name),
+    )
+    c.setFont(font_name, 8.0)
+    c.drawRightString(
+        w - 34 * mm,
+        h - 23.0 * mm,
+        heb_text(
+            f"בד: {spec['fabric_qty']} | בטנה: {spec['lining_qty']} | {spec['interfacing_detail']}",
+            font_name,
+        ),
+    )
+
+    map_x, map_y, cell = 16 * mm, h - 29.0 * mm, 6.5 * mm
+    for rr in range(rows):
+        for cc in range(cols):
+            is_cur = (rr + 1 == row_idx) and (cc + 1 == col_idx)
+            c.setFillColor(HexColor("#2563EB") if is_cur else HexColor("#E2E8F0"))
+            c.rect(
+                map_x + cc * cell,
+                map_y + (rows - 1 - rr) * cell,
+                cell - 1 * mm,
+                cell - 1 * mm,
+                fill=1,
+                stroke=1,
+            )
+
+    c.setDash([3, 3], 0)
+    c.setStrokeColor(HexColor("#94A3B8"))
+    c.rect(work_x, work_y, work_w, work_h, stroke=1, fill=0)
+    c.setDash()
+
+    c.setStrokeColor(black)
+    for x, y in [
+        (work_x + overlap_pt * 0.4, work_y + work_h - overlap_pt * 0.4),
+        (work_x + work_w - overlap_pt * 0.4, work_y + work_h - overlap_pt * 0.4),
+        (work_x + overlap_pt * 0.4, work_y + overlap_pt * 0.4),
+        (work_x + work_w - overlap_pt * 0.4, work_y + overlap_pt * 0.4),
+    ]:
+        c.line(x - 3 * mm, y, x + 3 * mm, y)
+        c.line(x, y - 3 * mm, x, y + 3 * mm)
+    c.restoreState()
+
+
+def draw_blueprint_tile(
+    c: canvas.Canvas,
+    geom: dict,
+    work_x: float,
+    work_y: float,
+    work_w: float,
+    work_h: float,
+    overlap_pt: float,
+    row_idx: int,
+    col_idx: int,
+    rows: int,
+    cols: int,
+    scale_pt_per_cm: float,
+    sa_cm: float,
+    font_name: str,
+    part_key: str = "",
+) -> None:
+    outline = geom["outline"]
+    spec = geom.get("spec") or {}
+    fold_side = spec.get("fold_side")
+    min_x, max_x = min(p[0] for p in outline), max(p[0] for p in outline)
+    min_y, max_y = min(p[1] for p in outline), max(p[1] for p in outline)
+
+    pad_cm = max(sa_cm, 1.5) + 1.5
+    total_w_pt = (max_x - min_x + 2 * pad_cm) * scale_pt_per_cm
+    total_h_pt = (max_y - min_y + 2 * pad_cm) * scale_pt_per_cm
+    step_x, step_y = max(work_w - overlap_pt, 1.0), max(work_h - overlap_pt, 1.0)
+    origin_x = (
+        (work_w * cols - total_w_pt) / 2.0 if cols > 1 else (work_w - total_w_pt) / 2.0
+    )
+    origin_y = (
+        (work_h * rows - total_h_pt) / 2.0 if rows > 1 else (work_h - total_h_pt) / 2.0
+    )
+    tile_ox = work_x + origin_x - (col_idx - 1) * step_x
+    tile_oy = work_y + origin_y - (rows - row_idx) * step_y
+
+    def to_pt(x_cm: float, y_cm: float) -> tuple[float, float]:
+        return (
+            tile_ox + (x_cm - min_x + pad_cm) * scale_pt_per_cm,
+            tile_oy + (y_cm - min_y + pad_cm) * scale_pt_per_cm,
+        )
+
+    c.saveState()
+    clip = c.beginPath()
+    clip.rect(work_x, work_y, work_w, work_h)
+    c.clipPath(clip, stroke=0)
+
+    # קו תפירה ראשי
+    path = c.beginPath()
+    path.moveTo(*to_pt(*outline[0]))
+    for pt in outline[1:]:
+        path.lineTo(*to_pt(*pt))
+    c.setStrokeColor(HexColor("#0F172A"))
+    c.setLineWidth(1.8)
+    c.drawPath(path, stroke=1, fill=0)
+
+    # SA רציף ועגול ללא קפיצות
+    c.saveState()
+    c.setDash([5, 3], 0)
+    c.setStrokeColor(HexColor("#2563EB"))
+    c.setLineWidth(1.1)
+    for pl in compute_sa_polylines(outline, sa_cm, fold_side):
+        spath = c.beginPath()
+        spath.moveTo(*to_pt(*pl[0]))
+        for pt in pl[1:]:
+            spath.lineTo(*to_pt(*pt))
+        c.drawPath(spath, stroke=1, fill=0)
+    c.restoreState()
+
+    # כפל בד XXX
+    if spec.get("fold") and fold_side:
+        p_a = to_pt(min_x, min_y) if fold_side != "right" else to_pt(max_x, min_y)
+        p_b = (
+            to_pt(min_x, max_y)
+            if fold_side == "left"
+            else (to_pt(max_x, max_y) if fold_side == "right" else to_pt(max_x, min_y))
+        )
+        dist = math.hypot(p_b[0] - p_a[0], p_b[1] - p_a[1])
+        c.setStrokeColor(HexColor("#0D9488"))
+        c.setFillColor(HexColor("#0F766E"))
+        c.line(p_a[0], p_a[1], p_b[0], p_b[1])
+        c.setFont(font_name, 7.2)
+        for i in range(1, max(int(dist // 26), 1)):
+            t = i / max(int(dist // 26), 1)
+            c.drawCentredString(
+                p_a[0] + (p_b[0] - p_a[0]) * t,
+                p_a[1] + (p_b[1] - p_a[1]) * t + 2,
+                "XXX",
+            )
+
+    # פנסים (אדום)
+    for seg in geom.get("dart_lines") or []:
+        c.saveState()
+        c.setDash([4, 2], 0)
+        c.setStrokeColor(HexColor("#DC2626"))
+        c.setLineWidth(1.2)
+        p1, p2 = to_pt(*seg[0]), to_pt(*seg[1])
+        c.line(p1[0], p1[1], p2[0], p2[1])
+        c.restoreState()
+
+    # פיקים קצרים פנימה בלבד
+    c.setStrokeColor(HexColor("#0F172A"))
+    c.setFont(font_name, 7.2)
+    mid_x, mid_y = (min_x + max_x) * 0.5, (min_y + max_y) * 0.5
+    for (nx, ny), note_lbl, count in geom.get("notches") or []:
+        pe = to_pt(nx, ny)
+        dx = 6.0 if nx < mid_x else (-6.0 if nx > mid_x else 0.0)
+        dy = 6.0 if ny < mid_y else (-6.0 if ny > mid_y else 0.0)
+        for off in ([-3.0, 3.0] if count >= 2 else [0.0]):
+            c.line(pe[0] + off, pe[1], pe[0] + off + dx, pe[1] + dy)
+        c.drawCentredString(pe[0] + dx * 2.2, pe[1] + dy * 2.2, heb_text(note_lbl, font_name))
+
+    # תגית מפרט קבועה רק באריח הראשון של כל חלק
+    if row_idx == 1 and col_idx == 1:
+        bx, by, bw, bh = work_x + work_w - 108, work_y + work_h - 42, 104, 36
+        c.setFillColor(HexColor("#FFFFFF"))
+        c.setStrokeColor(HexColor("#334155"))
+        c.rect(bx, by, bw, bh, fill=1, stroke=1)
+        c.setFillColor(HexColor("#0F172A"))
+        c.setFont(font_name, 7.2)
+        c.drawRightString(
+            bx + bw - 4, by + 25, heb_text(f"בד: {spec.get('fabric_qty', 'x2')}", font_name)
+        )
+        c.drawRightString(
+            bx + bw - 4, by + 14, heb_text(f"בטנה: {spec.get('lining_qty', 'x2')}", font_name)
+        )
+        c.drawRightString(
+            bx + bw - 4,
+            by + 3.5,
+            heb_text(f"פליזלין: {spec.get('interfacing_flag', 'לא')}", font_name),
+        )
+
+    c.restoreState()
+
+
+def main() -> None:
+    print("EXPORT_V3_FINAL_CLEAN")
+    OUTPUT_PDF.parent.mkdir(parents=True, exist_ok=True)
+    data = load_pattern_data()
+    font_name = register_hebrew_font()
+    m, c_cfg = data.get("measurements", {}), data.get("construction", {})
+    sa_cm = float(c_cfg.get("seam_allowance_cm", 1.5))
+
+    raw_parts = list(dict.fromkeys([*(data.get("blocks") or []), *(data.get("extras") or [])]))
+    parts = []
+    for p in raw_parts:
+        parts.extend(["bomber_front", "bomber_back"] if p == "fitted_blazer" else [p])
+    parts = parts or ["bomber_front", "bomber_back", "sleeve", "bomber_collar", "front_facing"]
+
+    w, h = A4
+    overlap_pt = 15 * mm
+    work_x, work_y = 16 * mm, 19 * mm
+    work_w, work_h = w - 32 * mm, (h - 36 * mm) - work_y
+
+    prepared = []
+    for part_key in parts:
+        geom = build_part_blueprint(part_key, m, c_cfg)
+        outline = geom["outline"]
+        span_w = max(
+            max(p[0] for p in outline)
+            - min(p[0] for p in outline)
+            + 2 * (max(sa_cm, 1.5) + 1.5),
+            1.0,
+        )
+        span_h = max(
+            max(p[1] for p in outline)
+            - min(p[1] for p in outline)
+            + 2 * (max(sa_cm, 1.5) + 1.5),
+            1.0,
+        )
+        scale_1to1 = PT_PER_CM * 0.72
+        if span_w * scale_1to1 <= work_w and span_h * scale_1to1 <= work_h:
+            rows, cols, scale = 1, 1, scale_1to1
+        elif "collar" in part_key:
+            rows, cols = 1, 2
+            scale = min(
+                (work_w * cols - overlap_pt) / span_w,
+                (work_h - overlap_pt) / span_h,
+                scale_1to1,
+            )
+        else:
+            rows, cols = 2, 2
+            scale = min(
+                (work_w * cols - overlap_pt) / span_w,
+                (work_h * rows - overlap_pt) / span_h,
+                scale_1to1,
+            )
+        prepared.append((part_key, geom, rows, cols, scale))
+
+    export_master_svg(prepared, sa_cm)
+
+    total_pages = 1 + sum(r * col for _, _, r, col, _ in prepared) + 1
+    c = canvas.Canvas(str(OUTPUT_PDF), pagesize=A4)
+    draw_calibration_page(c, data, font_name, total_pages)
+
+    page_num = 2
+    for part_key, geom, rows, cols, scale in prepared:
+        spec = geom["spec"]
+        for r in range(1, rows + 1):
+            for col in range(1, cols + 1):
+                draw_header_and_overlap(
+                    c,
+                    page_num,
+                    total_pages,
+                    r,
+                    col,
+                    rows,
+                    cols,
+                    part_key,
+                    spec,
+                    font_name,
+                    work_x,
+                    work_y,
+                    work_w,
+                    work_h,
+                    overlap_pt,
+                )
+                draw_blueprint_tile(
+                    c,
+                    geom,
+                    work_x,
+                    work_y,
+                    work_w,
+                    work_h,
+                    overlap_pt,
+                    r,
+                    col,
+                    rows,
+                    cols,
+                    scale,
+                    sa_cm,
+                    font_name,
+                    part_key,
+                )
+                c.showPage()
+                page_num += 1
+
+    c.setFont(font_name, 14)
+    c.drawRightString(w - 20 * mm, h - 24 * mm, heb_text("מפרט גזרה", font_name))
+    y_pos = h - 40 * mm
+    for part_key in parts:
+        spec = _get_spec(part_key, c_cfg)
+        c.setFont(font_name, 10)
+        c.drawRightString(
+            w - 20 * mm,
+            y_pos,
+            heb_text(
+                f"• {HEBREW_PART_LABELS.get(part_key, part_key)} — בד: {spec['fabric_qty']}, בטנה: {spec['lining_qty']}, {spec['interfacing_detail']}",
+                font_name,
+            ),
+        )
+        y_pos -= 9 * mm
+    c.save()
+    print(f"SAVED: {OUTPUT_PDF} and {OUTPUT_SVG}")
+
+
+if __name__ == "__main__":
+    main()
