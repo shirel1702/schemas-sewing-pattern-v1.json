@@ -10,7 +10,8 @@ from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
-from shapely.geometry import Polygon
+from shapely.geometry import LineString, Polygon
+from shapely.ops import unary_union
 
 INPUT_JSON = Path("output/pattern.json")
 FALLBACK_CONFIG_JSON = Path("config/measurements.json")
@@ -248,14 +249,16 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         )
         outline.extend([(0.0, 0.0), (0.0, h - neck_drop)])
 
+        # פנס מותן קלאסי: רחב בתחתית/מותן ומתחדד כלפי נקודת החזה
         dart_lines = [
-            [(w * 0.34, h * 0.56), (w * 0.34 - 0.85, h * 0.34)],
-            [(w * 0.34, h * 0.56), (w * 0.34 + 0.85, h * 0.34)],
+            [(w * 0.34 - 1.3, h * 0.24), (w * 0.34, h * 0.53)],
+            [(w * 0.34 + 1.3, h * 0.24), (w * 0.34, h * 0.53)],
+            [(w * 0.34, h * 0.24), (w * 0.34, h * 0.53)],
         ]
         notches = [
-            ((w * 0.85, armhole_y + 5.5), "פיק שרוול", 1),
-            ((quarter_waist + 1.5, waist_y), "פיק מותן", 1),
-            ((0.0, h * 0.50), "פיק רוכסן", 1),
+            ((w * 0.85, armhole_y + 5.5), "פיק שרוול", 1, "right"),
+            ((quarter_waist + 1.4, waist_y), "פיק מותן", 1, "right"),
+            ((0.0, h * 0.50), "פיק רוכסן", 1, "left"),
         ]
         return {"outline": outline, "dart_lines": dart_lines, "notches": notches, "spec": spec}
 
@@ -288,8 +291,8 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         )
         outline.extend([(0.0, 0.0), (0.0, h - 2.2)])
         notches = [
-            ((w * 0.90, armhole_y + 5.0), "פיק כפול גב", 2),
-            ((quarter_hip * 0.92, waist_y), "מותן", 1),
+            ((w * 0.90, armhole_y + 5.0), "פיק כפול גב", 2, "right"),
+            ((quarter_hip * 0.92, waist_y), "מותן", 1, "right"),
         ]
         return {"outline": outline, "dart_lines": [], "notches": notches, "spec": spec}
 
@@ -311,9 +314,9 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         )
         outline.extend([(bicep_w - dx, 0.0), (dx, 0.0), (0.0, len_s - cap_h)])
         notches = [
-            ((bicep_w * 0.5, len_s + 1.5), "שיא ראש", 1),
-            ((bicep_w * 0.16, len_s - cap_h + 0.8), "פיק 1 (חזית)", 1),
-            ((bicep_w * 0.94, len_s - cap_h + 1.2), "פיק 2 (גב)", 2),
+            ((bicep_w * 0.5, len_s + 1.5), "שיא ראש", 1, "top"),
+            ((bicep_w * 0.16, len_s - cap_h + 0.8), "פיק 1 (חזית)", 1, "left"),
+            ((bicep_w * 0.94, len_s - cap_h + 1.2), "פיק 2 (גב)", 2, "right"),
         ]
         return {"outline": outline, "dart_lines": [], "notches": notches, "spec": spec}
 
@@ -331,7 +334,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
             )
         )
         outline.append((0.0, 0.0))
-        notches = [((w * 0.5, -1.0), "פיק אמצע", 1)]
+        notches = [((w * 0.5, -1.0), "פיק אמצע", 1, "bottom")]
         return {"outline": outline, "dart_lines": [], "notches": notches, "spec": spec}
 
     if part_key == "front_facing":
@@ -345,7 +348,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
             (0.0, h - 7.5),
             (0.0, 0.0),
         ]
-        notches = [((0.0, h * 0.50), "פיק רוכסן", 1)]
+        notches = [((0.0, h * 0.50), "פיק רוכסן", 1, "left")]
         return {"outline": outline, "dart_lines": [], "notches": notches, "spec": spec}
 
     w = max(quarter_bust * 0.65, 16.0)
@@ -361,46 +364,67 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
 def compute_sa_polylines(
     outline: list[tuple[float, float]], sa_cm: float, fold_side: str | None
 ) -> list[list[tuple[float, float]]]:
-    """מחזיר קווי SA רציפים עם פינות שפיציות (mitre) כמו בגזרה, ללא SA על צלע כפל בד."""
+    """מחזיר קווי SA מדויקים עם חיתוך נקי של צלע הכפל בלבד (ללא מחיקת פינות או זנבות)."""
     if sa_cm <= 0 or len(outline) < 4:
         return []
     poly = Polygon(outline)
     if not poly.is_valid:
         poly = poly.buffer(0)
-    outer = poly.buffer(sa_cm, join_style=2, mitre_limit=2.5, resolution=16)
+    outer = poly.buffer(sa_cm, join_style=2, mitre_limit=2.0, resolution=16)
     if outer.is_empty:
         return []
 
+    sa_ring = outer.difference(poly).exterior if outer.contains(poly) else outer.exterior
     minx, miny, maxx, maxy = poly.bounds
-    coords = list(outer.exterior.coords)
+    eps = max(sa_cm * 0.12, 0.08)
+
+    # מגדירים רצועת כפל צרה מאוד כדי להסיר רק את הצלע עצמה
+    fold_zone = None
+    if fold_side == "left":
+        fold_zone = Polygon(
+            [(minx - sa_cm - 1.0, miny - sa_cm - 1.0), (minx + eps, miny - sa_cm - 1.0),
+             (minx + eps, maxy + sa_cm + 1.0), (minx - sa_cm - 1.0, maxy + sa_cm + 1.0)]
+        )
+    elif fold_side == "right":
+        fold_zone = Polygon(
+            [(maxx - eps, miny - sa_cm - 1.0), (maxx + sa_cm + 1.0, miny - sa_cm - 1.0),
+             (maxx + sa_cm + 1.0, maxy + sa_cm + 1.0), (maxx - eps, maxy + sa_cm + 1.0)]
+        )
+    elif fold_side == "bottom":
+        fold_zone = Polygon(
+            [(minx - sa_cm - 1.0, miny - sa_cm - 1.0), (maxx + sa_cm + 1.0, miny - sa_cm - 1.0),
+             (maxx + sa_cm + 1.0, miny + eps), (minx - sa_cm - 1.0, miny + eps)]
+        )
+
+    geom = LineString(list(outer.exterior.coords))
+    if fold_zone is not None:
+        geom = geom.difference(fold_zone)
+
     polylines: list[list[tuple[float, float]]] = []
-    cur: list[tuple[float, float]] = []
+    if geom.is_empty:
+        return polylines
 
-    def is_fold_pt(x: float, y: float) -> bool:
-        tol = max(sa_cm * 0.45, 0.35)
-        if fold_side == "left" and x <= minx + tol:
-            return True
-        if fold_side == "right" and x >= maxx - tol:
-            return True
-        if fold_side == "bottom" and y <= miny + tol:
-            return True
-        return False
+    geoms = list(geom.geoms) if hasattr(geom, "geoms") else [geom]
+    for g in geoms:
+        if g.geom_type == "LineString":
+            coords = [(float(x), float(y)) for x, y in g.coords]
+            if len(coords) >= 2:
+                polylines.append(coords)
 
-    for pt in coords:
-        if fold_side and is_fold_pt(pt[0], pt[1]):
-            if len(cur) >= 2:
-                polylines.append(cur)
-            cur = []
-        else:
-            cur.append((pt[0], pt[1]))
-    if len(cur) >= 2:
-        polylines.append(cur)
-
-    if len(polylines) >= 2:
-        first, last = polylines[0], polylines[-1]
-        if math.hypot(first[0][0] - last[-1][0], first[0][1] - last[-1][1]) < sa_cm * 0.8:
-            polylines[0] = last + first[1:]
-            polylines.pop()
+    # חיבור מקטעים רציפים שמתחברים בקצוות
+    merged = True
+    while merged and len(polylines) > 1:
+        merged = False
+        for i in range(len(polylines)):
+            for j in range(i + 1, len(polylines)):
+                a, b = polylines[i], polylines[j]
+                if math.hypot(a[-1][0] - b[0][0], a[-1][1] - b[0][1]) < 0.05:
+                    polylines[i] = a + b[1:]
+                    polylines.pop(j)
+                    merged = True
+                    break
+            if merged:
+                break
 
     return polylines
 
@@ -596,7 +620,7 @@ def draw_blueprint_tile(
     clip.rect(work_x, work_y, work_w, work_h)
     c.clipPath(clip, stroke=0)
 
-    # קו תפירה ראשי
+    # קו גזירה / תפירה ראשי
     path = c.beginPath()
     path.moveTo(*to_pt(*outline[0]))
     for pt in outline[1:]:
@@ -609,7 +633,7 @@ def draw_blueprint_tile(
     c.saveState()
     c.setDash([5, 3], 0)
     c.setStrokeColor(HexColor("#2563EB"))
-    c.setLineWidth(1.1)
+    c.setLineWidth(1.15)
     for pl in compute_sa_polylines(outline, sa_cm, fold_side):
         spath = c.beginPath()
         spath.moveTo(*to_pt(*pl[0]))
@@ -618,7 +642,7 @@ def draw_blueprint_tile(
         c.drawPath(spath, stroke=1, fill=0)
     c.restoreState()
 
-    # כפל בד XXX + תווית כפל בד ברורה (מוזז פנימה כדי לא לחתוך או לדרוס קווים)
+    # כפל בד (קו ירוק + תווית מרווחת)
     if spec.get("fold") and fold_side:
         p_a = to_pt(min_x, min_y) if fold_side != "right" else to_pt(max_x, min_y)
         p_b = (
@@ -626,56 +650,90 @@ def draw_blueprint_tile(
             if fold_side == "left"
             else (to_pt(max_x, max_y) if fold_side == "right" else to_pt(max_x, min_y))
         )
-        in_dx = 12.0 if fold_side == "left" else (-12.0 if fold_side == "right" else 0.0)
-        in_dy = 11.0 if fold_side == "bottom" else 0.0
-        dist = math.hypot(p_b[0] - p_a[0], p_b[1] - p_a[1])
-        c.setStrokeColor(HexColor("#0D9488"))
-        c.setFillColor(HexColor("#0F766E"))
-        c.line(p_a[0], p_a[1], p_b[0], p_b[1])
-        c.setFont(font_name, 7.2)
-        steps_n = max(int(dist // 42), 1)
-        for i in range(1, steps_n):
-            t = i / steps_n
-            tx = p_a[0] + (p_b[0] - p_a[0]) * t + in_dx
-            ty = p_a[1] + (p_b[1] - p_a[1]) * t + in_dy
-            if fold_side == "left":
-                c.drawString(tx, ty, "XXX")
-            else:
-                c.drawCentredString(tx, ty, "XXX")
-        lbl_x = (p_a[0] + p_b[0]) * 0.5 + (in_dx * 1.6 if fold_side == "left" else 0.0)
-        lbl_y = (p_a[1] + p_b[1]) * 0.5 + (in_dy * 1.9 if fold_side == "bottom" else 0.0)
-        if fold_side == "left":
-            c.drawString(lbl_x, lbl_y + 12.0, heb_text("כפל בד", font_name))
-        else:
-            c.drawCentredString(lbl_x, lbl_y + 10.0, heb_text("כפל בד", font_name))
-
-    # פנסים (אדום)
-    for seg in geom.get("dart_lines") or []:
         c.saveState()
-        c.setDash([4, 2], 0)
+        c.setStrokeColor(HexColor("#0D9488"))
+        c.setLineWidth(1.6)
+        c.line(p_a[0], p_a[1], p_b[0], p_b[1])
+        c.setFillColor(HexColor("#0F766E"))
+        c.setFont(font_name, 7.2)
+        if fold_side == "left":
+            y_cur = p_a[1] + 24.0
+            while y_cur < p_b[1] - 20.0:
+                c.drawString(p_a[0] + 6.0, y_cur, "XXX")
+                y_cur += 34.0
+            c.drawString(p_a[0] + 6.0, (p_a[1] + p_b[1]) * 0.5 + 14.0, heb_text("כפל בד", font_name))
+        elif fold_side == "bottom":
+            x_cur = p_a[0] + 26.0
+            while x_cur < p_b[0] - 24.0:
+                c.drawCentredString(x_cur, p_a[1] - 12.0, "XXX")
+                x_cur += 42.0
+            c.drawCentredString((p_a[0] + p_b[0]) * 0.5, p_a[1] - 23.0, heb_text("כפל בד", font_name))
+        c.restoreState()
+
+    # מתפרים / פנסים (אדום)
+    dart_lines = geom.get("dart_lines") or []
+    for idx, seg in enumerate(dart_lines):
+        c.saveState()
         c.setStrokeColor(HexColor("#DC2626"))
-        c.setLineWidth(1.2)
+        c.setLineWidth(1.3)
+        if idx == 2:
+            c.setDash([3, 2], 0)
         p1, p2 = to_pt(*seg[0]), to_pt(*seg[1])
         c.line(p1[0], p1[1], p2[0], p2[1])
         c.restoreState()
 
-    # פיקים קצרים פנימה + תוויות מרווחות
+    # פיקים צמודים לקו הגזרה עם חריץ ברור ותווית מיושרת
     c.setStrokeColor(HexColor("#0F172A"))
+    c.setFillColor(HexColor("#0F172A"))
     c.setFont(font_name, 7.2)
-    mid_x, mid_y = (min_x + max_x) * 0.5, (min_y + max_y) * 0.5
-    for (nx, ny), note_lbl, count in geom.get("notches") or []:
+    for item in geom.get("notches") or []:
+        (nx, ny), note_lbl, count, side = item
         pe = to_pt(nx, ny)
-        dx = 6.0 if nx < mid_x else (-6.0 if nx > mid_x else 0.0)
-        dy = 6.0 if ny < mid_y else (-6.0 if ny > mid_y else 0.0)
-        for off in ([-3.0, 3.0] if count >= 2 else [0.0]):
-            c.line(pe[0] + off, pe[1], pe[0] + off + dx, pe[1] + dy)
-        lbl_x = pe[0] + dx * 3.6
-        lbl_y = pe[1] + dy * 3.6 + (22.0 if fold_side == "bottom" and ny <= min_y + 0.5 else 0.0)
-        c.drawCentredString(lbl_x, lbl_y, heb_text(note_lbl, font_name))
+        tick = 7.0
+        if side == "left":
+            dx, dy = tick, 0.0
+        elif side == "right":
+            dx, dy = -tick, 0.0
+        elif side == "bottom":
+            dx, dy = 0.0, tick
+        else:
+            dx, dy = 0.0, -tick
 
-    # תגית מפרט קבועה רק באריח הראשון של כל חלק (עם מרווח בטוח מהמסגרת)
+        for off in ([-3.0, 3.0] if count >= 2 else [0.0]):
+            if side in ("left", "right"):
+                c.line(pe[0], pe[1] + off, pe[0] + dx, pe[1] + off + dy)
+            else:
+                c.line(pe[0] + off, pe[1], pe[0] + off + dx, pe[1] + dy)
+
+        lbl = heb_text(note_lbl, font_name)
+        if side == "left":
+            c.drawString(pe[0] + tick + 4.0, pe[1] - 2.0, lbl)
+        elif side == "right":
+            c.drawRightString(pe[0] - tick - 4.0, pe[1] - 2.0, lbl)
+        elif side == "bottom":
+            c.drawCentredString(pe[0], pe[1] + tick + 12.0, lbl)
+        else:
+            c.drawCentredString(pe[0], pe[1] - tick - 11.0, lbl)
+
+    # חץ כיוון בד (grainline)
+    g_x = to_pt((min_x + max_x) * 0.55, 0.0)[0]
+    g_y1 = to_pt(0.0, min_y + (max_y - min_y) * 0.25)[1]
+    g_y2 = to_pt(0.0, min_y + (max_y - min_y) * 0.55)[1]
+    if g_y2 - g_y1 > 24:
+        c.saveState()
+        c.setStrokeColor(HexColor("#475569"))
+        c.setFillColor(HexColor("#475569"))
+        c.setLineWidth(1.0)
+        c.line(g_x, g_y1, g_x, g_y2)
+        c.line(g_x, g_y2, g_x - 3.5, g_y2 - 6.0)
+        c.line(g_x, g_y2, g_x + 3.5, g_y2 - 6.0)
+        c.setFont(font_name, 6.8)
+        c.drawCentredString(g_x, (g_y1 + g_y2) * 0.5 + 4.0, heb_text("כיוון בד", font_name))
+        c.restoreState()
+
+    # תגית מפרט קבועה רק באריח הראשון של כל חלק (מיקום בטוח מהמסגרת)
     if row_idx == 1 and col_idx == 1:
-        bx, by, bw, bh = work_x + work_w - 116, work_y + work_h - 48, 108, 38
+        bx, by, bw, bh = work_x + 8, work_y + work_h - 48, 108, 38
         c.setFillColor(HexColor("#FFFFFF"))
         c.setStrokeColor(HexColor("#334155"))
         c.rect(bx, by, bw, bh, fill=1, stroke=1)
