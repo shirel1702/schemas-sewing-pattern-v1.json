@@ -134,7 +134,7 @@ def load_pattern_data() -> dict:
     }
 
 
-def _cubic_sample(p0, p1, p2, p3, steps: int = 12) -> list[tuple[float, float]]:
+def _cubic_sample(p0, p1, p2, p3, steps: int = 16) -> list[tuple[float, float]]:
     pts = []
     for i in range(steps + 1):
         t = i / steps
@@ -155,6 +155,62 @@ def _cubic_sample(p0, p1, p2, p3, steps: int = 12) -> list[tuple[float, float]]:
     return pts
 
 
+def _signed_area(pts: list[tuple[float, float]]) -> float:
+    area = 0.0
+    n = len(pts)
+    for i in range(n):
+        x1, y1 = pts[i]
+        x2, y2 = pts[(i + 1) % n]
+        area += x1 * y2 - x2 * y1
+    return 0.5 * area
+
+
+def offset_polyline_normal(
+    pts: list[tuple[float, float]], offset_cm: float, miter_limit: float = 2.2
+) -> list[tuple[float, float]]:
+    """אופסט אמיתי בניצב לכל מקטע (מונע עיוות רדיאלי של פתח צוואר וארמהול)."""
+    if len(pts) < 3 or abs(offset_cm) < 1e-6:
+        return list(pts)
+
+    closed = math.hypot(pts[0][0] - pts[-1][0], pts[0][1] - pts[-1][1]) < 1e-6
+    ring = pts[:-1] if closed else list(pts)
+    n = len(ring)
+    orient = 1.0 if _signed_area(ring) >= 0 else -1.0
+    d = offset_cm * orient
+
+    normals: list[tuple[float, float]] = []
+    for i in range(n):
+        x1, y1 = ring[i]
+        x2, y2 = ring[(i + 1) % n]
+        dx, dy = x2 - x1, y2 - y1
+        ln = math.hypot(dx, dy) or 1.0
+        # נורמל חיצוני
+        normals.append((dy / ln, -dx / ln))
+
+    out: list[tuple[float, float]] = []
+    for i in range(n):
+        n_prev = normals[(i - 1) % n]
+        n_curr = normals[i]
+        bx = n_prev[0] + n_curr[0]
+        by = n_prev[1] + n_curr[1]
+        bl = math.hypot(bx, by)
+        if bl < 1e-6:
+            ox, oy = n_curr[0] * d, n_curr[1] * d
+        else:
+            bx, by = bx / bl, by / bl
+            denom = bx * n_curr[0] + by * n_curr[1]
+            scale = d / max(denom, 0.35)
+            max_len = abs(d) * miter_limit
+            if abs(scale) > max_len:
+                scale = math.copysign(max_len, scale)
+            ox, oy = bx * scale, by * scale
+        out.append((ring[i][0] + ox, ring[i][1] + oy))
+
+    if closed and out:
+        out.append(out[0])
+    return out
+
+
 def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
     bust = float(m.get("bust_cm", 81))
     waist = float(m.get("waist_cm", 70))
@@ -165,7 +221,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
     quarter_bust = (bust + ease) / 4.0
     quarter_waist = (waist + ease * 0.6) / 4.0
     quarter_hip = (hip + ease * 0.6) / 4.0
-    dart_half = max(min((bust - waist) * 0.05, 1.2), 0.5)
+    dart_half = max(min((bust - waist) * 0.045, 1.1), 0.5)
 
     if part_key in ("fitted_blazer", "bomber_front"):
         w = max(quarter_bust + 2.5, 23.5)
@@ -178,7 +234,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
 
         outline = []
         outline.extend(
-            _cubic_sample((0.0, h - neck_drop), (0.0, h - 1.2), (neck_w * 0.55, h), (neck_w, h), 8)
+            _cubic_sample((0.0, h - neck_drop), (0.0, h - 1.2), (neck_w * 0.55, h), (neck_w, h), 10)
         )
         outline.append((w * 0.86, shoulder_y))
         outline.extend(
@@ -187,7 +243,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
                 (w * 1.04, shoulder_y - 7.0),
                 (w * 0.76, armhole_y + 3.0),
                 (w * 0.78, armhole_y),
-                12,
+                14,
             )
         )
         outline.extend(
@@ -196,15 +252,14 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
                 (w * 0.73, waist_y + 3.0),
                 (quarter_waist + 1.4, waist_y),
                 (quarter_hip + 1.8, 0.0),
-                10,
+                12,
             )
         )
         outline.extend([(0.0, 0.0), (0.0, h - neck_drop)])
 
-        # פנס קצר ומרוכז בתוך גוף החזית (ללא גלישה לשול התחתון או לצלבים)
-        apex_x = w * 0.44
-        apex_y = h * 0.52
-        base_y = h * 0.30
+        apex_x = w * 0.46
+        apex_y = h * 0.55
+        base_y = h * 0.34
         dart_lines = [
             [(apex_x, apex_y), (apex_x, base_y)],
             [(apex_x, apex_y), (apex_x - dart_half, base_y)],
@@ -237,7 +292,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
                 (w * 1.05, shoulder_y - 6.0),
                 (w * 0.82, armhole_y + 2.0),
                 (w * 0.84, armhole_y),
-                10,
+                12,
             )
         )
         outline.extend(
@@ -246,7 +301,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
                 (w * 0.80, waist_y),
                 (quarter_hip + 2.0, 6.0),
                 (quarter_hip + 2.2, 0.0),
-                10,
+                12,
             )
         )
         outline.extend([(0.0, 0.0), (0.0, h - 2.2)])
@@ -271,7 +326,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
                 (bicep_w * 0.24, len_s + 1.5),
                 (bicep_w * 0.76, len_s + 1.5),
                 (bicep_w, len_s - cap_h),
-                16,
+                18,
             )
         )
         dx = (bicep_w - cuff_w) / 2.0
@@ -294,10 +349,10 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         w = max(waist * 0.68, 44.0)
         h = 9.0
         outline = []
-        outline.extend(_cubic_sample((0.0, 0.0), (w * 0.33, -1.6), (w * 0.67, -1.6), (w, 0.0), 10))
+        outline.extend(_cubic_sample((0.0, 0.0), (w * 0.33, -1.6), (w * 0.67, -1.6), (w, 0.0), 12))
         outline.append((w * 1.03, h))
         outline.extend(
-            _cubic_sample((w * 1.03, h), (w * 0.67, h + 2.2), (w * 0.33, h + 2.2), (-w * 0.03, h), 10)
+            _cubic_sample((w * 1.03, h), (w * 0.67, h + 2.2), (w * 0.33, h + 2.2), (-w * 0.03, h), 12)
         )
         outline.append((0.0, 0.0))
         return {
@@ -527,25 +582,19 @@ def draw_blueprint_tile(
     c.drawPath(path, stroke=1, fill=0)
 
     if sa_cm > 0:
-        cx = sum(p[0] for p in outline) / len(outline)
-        cy = sum(p[1] for p in outline) / len(outline)
+        sa_pts = offset_polyline_normal(outline, sa_cm)
         sa_path = c.beginPath()
-        for i, (x, y) in enumerate(outline):
-            dx, dy = x - cx, y - cy
-            dist = math.hypot(dx, dy) or 1.0
-            eff_sa = min(sa_cm, dist * 0.16)
-            px, py = to_pt(x + (dx / dist) * eff_sa, y + (dy / dist) * eff_sa)
-            if i == 0:
-                sa_path.moveTo(px, py)
-            else:
-                sa_path.lineTo(px, py)
+        sx0, sy0 = to_pt(*sa_pts[0])
+        sa_path.moveTo(sx0, sy0)
+        for pt in sa_pts[1:]:
+            px, py = to_pt(*pt)
+            sa_path.lineTo(px, py)
         c.setDash(5, 3)
         c.setStrokeColor(HexColor("#2563EB"))
         c.setLineWidth(1.0)
         c.drawPath(sa_path, stroke=1, fill=0)
         c.setDash()
 
-    # קווי פנס מתכנסים (חתוכים בתוך אזור העבודה הנקי)
     for seg in dart_lines:
         if len(seg) >= 2:
             dpath = c.beginPath()
