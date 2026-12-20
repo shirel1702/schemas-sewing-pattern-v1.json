@@ -167,4 +167,148 @@ def _draw_panel_spec_page(c: canvas.Canvas, panel: dict, page_w: float, page_h: 
 
 def _draw_arc_panel(c: canvas.Canvas, panel: dict, page_w: float, page_h: float) -> None:
     margin = mm(15)
-    usable_w =
+    usable_w = page_w - 2 * margin
+    usable_h = page_h - mm(75)
+
+    stitch_path = panel.get("geometry", {}).get("stitch_line_svg_path", "")
+    sa_cm = panel.get("seam_allowance", {}).get("default_value", 1.5)
+
+    r_in_mm = 35.0
+    r_out_mm = 115.0
+    angle_deg = 90.0
+
+    tokens = stitch_path.replace(",", " ").split()
+    radii = []
+    for i, t in enumerate(tokens):
+        if t == "A" and i + 2 < len(tokens):
+            try:
+                radii.append((float(tokens[i + 1]), float(tokens[i + 2])))
+            except ValueError:
+                pass
+    if len(radii) >= 2:
+        r_in_mm = radii[0][0]
+        r_out_mm = radii[1][0]
+
+    sa_mm = sa_cm * 10.0
+    max_r_mm = max(r_out_mm + sa_mm, 1.0)
+    scale = min(usable_w / mm(max_r_mm), usable_h / mm(max_r_mm), 1.0)
+
+    origin_x = margin
+    origin_y = page_h - mm(55) - usable_h
+
+    c.setStrokeColorRGB(0.7, 0.7, 0.7)
+    c.setLineWidth(0.75)
+    c.rect(margin, origin_y, usable_w, usable_h)
+
+    c.setFillColorRGB(0, 0, 0)
+    c.setFont("Helvetica-Bold", 12)
+    c.drawString(margin, page_h - mm(20), f"Pattern Diagram: {panel.get('name', 'Panel')}")
+    c.setFont("Helvetica", 9.5)
+    c.drawString(
+        margin,
+        page_h - mm(29),
+        f"Scale factor: {scale*100:.1f}% (overview fit) | SA: {sa_cm} cm",
+    )
+
+    def draw_sector(radius_mm: float, deg: float, dash=None, rgb=(0, 0, 0), width=1.2):
+        c.saveState()
+        c.setStrokeColorRGB(*rgb)
+        c.setLineWidth(width)
+        if dash:
+            c.setDash(*dash)
+        r_pt = mm(radius_mm) * scale
+        c.arc(origin_x - r_pt, origin_y - r_pt, origin_x + r_pt, origin_y + r_pt, 0, deg)
+        rad = math.radians(deg)
+        c.line(origin_x, origin_y, origin_x + r_pt, origin_y)
+        c.line(origin_x, origin_y, origin_x + r_pt * math.cos(rad), origin_y + r_pt * math.sin(rad))
+        c.restoreState()
+
+    draw_sector(r_out_mm + sa_mm, angle_deg, dash=([4, 3], 0), rgb=(0.8, 0.2, 0.2), width=1.1)
+    draw_sector(r_out_mm, angle_deg, dash=None, rgb=(0.1, 0.2, 0.6), width=1.3)
+    draw_sector(r_in_mm, angle_deg, dash=([2, 2], 0), rgb=(0.1, 0.5, 0.2), width=1.0)
+
+    _draw_grainline_arrow(c, margin + usable_w * 0.68, origin_y + mm(18), origin_y + mm(66), "Grainline")
+
+    c.saveState()
+    c.setStrokeColorRGB(0.05, 0.05, 0.05)
+    c.setLineWidth(1.5)
+    for notch_deg in (0.0, 45.0, 90.0):
+        notch_rad = math.radians(notch_deg)
+        for r_mm in (r_in_mm, r_out_mm):
+            r_pt = mm(r_mm) * scale
+            nx = origin_x + r_pt * math.cos(notch_rad)
+            ny = origin_y + r_pt * math.sin(notch_rad)
+            c.line(nx - mm(3.0), ny - mm(3.0), nx + mm(3.0), ny + mm(3.0))
+    c.restoreState()
+
+    leg_y = margin + mm(4)
+    c.setFont("Helvetica", 9)
+    c.drawString(margin, leg_y + mm(10), "Red dashed: Cut line (with SA) | Blue: Hem stitch line | Green: Waist line | Ticks: 0/45/90 notches")
+    c.drawString(margin, leg_y, f"Radii from data: waist ~{r_in_mm/10:.1f} cm, hem ~{r_out_mm/10:.1f} cm")
+
+
+def _compute_dynamic_bbox_mm(panels: list[dict], default_sa_cm: float) -> tuple[float, float]:
+    max_w = 600.0
+    max_h = 600.0
+    found = False
+    for p in panels:
+        geom = p.get("geometry", {})
+        sa_mm = float(p.get("seam_allowance", {}).get("default_value", default_sa_cm)) * 10.0
+        w = geom.get("width_mm")
+        h = geom.get("height_mm")
+        if w is not None and h is not None:
+            found = True
+            max_w = max(max_w, float(w) + sa_mm * 2.0)
+            max_h = max(max_h, float(h) + sa_mm * 2.0)
+    if not found:
+        return 600.0, 600.0
+    return max_w, max_h
+
+
+def export_pattern_pdf(
+    json_path: str = "output/pattern.json",
+    out_path: str = "output/pattern_A4.pdf",
+) -> None:
+    data = json.loads(Path(json_path).read_text(encoding="utf-8"))
+    page_w, page_h = A4
+    c = canvas.Canvas(out_path, pagesize=A4)
+
+    c.setFont("Helvetica-Bold", 14)
+    c.drawString(mm(20), page_h - mm(25), "Calibration Page - Print at 100% / Actual Size")
+    c.setFont("Helvetica", 11)
+    c.drawString(mm(20), page_h - mm(33), f"Pattern: {data.get('title', 'Pattern')} ({data.get('garment_type', 'circle_skirt')})")
+    m = data.get("measurements", {})
+    sa_val = float(data.get("construction", {}).get("seam_allowance_cm", 1.5))
+    c.setFont("Helvetica", 10)
+    c.drawString(
+        mm(20),
+        page_h - mm(41),
+        f"Bust: {m.get('bust_cm', '-')} | Waist: {m.get('waist_cm', '-')} | Hip: {m.get('hip_cm', '-')} | Length: {m.get('skirt_length_cm', m.get('length_cm', '-'))} cm | SA: {sa_val} cm",
+    )
+    c.setLineWidth(1.5)
+    c.rect(mm(20), page_h - mm(140), mm(100), mm(100))
+    c.setFont("Helvetica", 10)
+    c.drawString(mm(22), page_h - mm(95), "10cm x 10cm")
+    c.showPage()
+
+    panels = data.get("panels", [])
+    if not panels:
+        panels = [{"panel_id": "P1", "name": "Panel 1", "geometry": {}}]
+    for panel in panels:
+        g_type = str(panel.get("garment_type", data.get("garment_type", ""))).lower()
+        stitch_path = panel.get("geometry", {}).get("stitch_line_svg_path", "")
+        if "A " in stitch_path and ("corset" not in g_type and "blazer" not in g_type):
+            _draw_arc_panel(c, panel, page_w, page_h)
+        else:
+            _draw_panel_spec_page(c, panel, page_w, page_h)
+        c.showPage()
+
+    bbox_w, bbox_h = _compute_dynamic_bbox_mm(panels, sa_val)
+    grid = compute_a4_grid(width_mm=bbox_w, height_mm=bbox_h, overlap_mm=15.0, margin_mm=10.0)
+    c.setFont("Helvetica-Bold", 14)
+    c.drawString(mm(16), page_h - mm(22), "A4 Tiling Map (1.5 cm overlap)")
+    c.setFont("Helvetica", 10)
+    c.drawString(
+        mm(16),
+        page_h - mm(30),
+        f"Max Panel BBox: {bbox_w:.0f}x{bbox_h:.0f} mm | Grid: {grid['rows']}x{
