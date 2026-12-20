@@ -56,7 +56,7 @@ PART_SPECS = {
         "lining_qty": "1 בכפל בד (עם פתח תנועה)",
         "interfacing": "פליזלין עליון (כתפיים/צוואר)",
         "fold": "כפל בד (קו קיפול גב)",
-        "fold_side": "right",
+        "fold_side": "left",
         "grain_axis": "vertical",
     },
     "sleeve": {
@@ -294,6 +294,29 @@ def offset_polyline_normal(
     if closed and out:
         out.append(out[0])
     return out
+
+
+def clamp_sa_to_fold(
+    sa_pts: list[tuple[float, float]],
+    fold_side: str | None,
+    min_x: float,
+    max_x: float,
+    min_y: float,
+    max_y: float,
+) -> list[tuple[float, float]]:
+    if not fold_side or not sa_pts:
+        return sa_pts
+    tol = 0.25
+    clamped: list[tuple[float, float]] = []
+    for x, y in sa_pts:
+        if fold_side == "left" and x < min_x + tol:
+            x = min_x
+        elif fold_side == "right" and x > max_x - tol:
+            x = max_x
+        elif fold_side == "bottom" and y < min_y + tol:
+            y = min_y
+        clamped.append((x, y))
+    return clamped
 
 
 def _get_spec(part_key: str, c_cfg: dict) -> dict:
@@ -702,7 +725,14 @@ def draw_blueprint_tile(
     c.drawPath(path, stroke=1, fill=0)
 
     if sa_cm > 0:
-        sa_pts = offset_polyline_normal(outline, sa_cm)
+        sa_pts = clamp_sa_to_fold(
+            offset_polyline_normal(outline, sa_cm),
+            fold_side,
+            min_x,
+            max_x,
+            min_y,
+            max_y,
+        )
         sa_path = c.beginPath()
         sx0, sy0 = to_pt(*sa_pts[0])
         sa_path.moveTo(sx0, sy0)
@@ -720,7 +750,11 @@ def draw_blueprint_tile(
         c.setDash([8, 3, 2, 3], 0)
         c.setStrokeColor(HexColor("#0D9488"))
         c.setLineWidth(1.6)
-        if fold_side == "right":
+        if fold_side == "left":
+            p_a = to_pt(min_x, min_y)
+            p_b = to_pt(min_x, max_y)
+            c.line(p_a[0], p_a[1], p_b[0], p_b[1])
+        elif fold_side == "right":
             p_a = to_pt(max_x, min_y)
             p_b = to_pt(max_x, max_y)
             c.line(p_a[0], p_a[1], p_b[0], p_b[1])
@@ -764,7 +798,7 @@ def draw_blueprint_tile(
     safe_min_y = work_y + overlap_pt * 0.75
     safe_max_y = work_y + work_h - overlap_pt * 0.75
 
-    gcx, gcy = to_pt((min_x + max_x) * 0.38, (min_y + max_y) * 0.54)
+    gcx, gcy = to_pt((min_x + max_x) * 0.45, (min_y + max_y) * 0.54)
     gcx = max(min(gcx, safe_max_x - 45), safe_min_x + 45)
     gcy = max(min(gcy, safe_max_y - 34), safe_min_y + 34)
 
