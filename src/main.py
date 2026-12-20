@@ -161,13 +161,21 @@ def _build_extra_panels(extras: list[str], m: dict, c: dict) -> list[dict]:
         "collar": ("COL", "Collar Block (x2)", collar_w_mm, 95.0, {"self_fabric": 2, "interfacing": 1}),
         "bomber_collar": ("BCOL", "Rib/Stand Bomber Collar (x2)", collar_w_mm * 1.03, 85.0, {"rib_knit": 1, "interfacing": 1}),
         "sleeve": ("SLV", "Sleeve Block (x2)", sleeve_w_mm, sleeve_h_mm, {"self_fabric": 2, "lining": 2}),
+        "rib_cuff_band": ("CUFF", "Ribbed Cuff Band (x2)", max(ref_circ * 0.16, 120.0), 75.0, {"rib_knit": 2}),
         "front_facing": ("FFAC", "Front Facing / Lapel (x2)", max(ref_circ * 0.12, 85.0), facing_h_mm, {"self_fabric": 2, "interfacing": 2}),
         "bodice_facing": ("BFAC", "Bodice / Strapless Facing (x2)", max(ref_circ * 0.52, 220.0), 120.0, {"self_fabric": 2, "interfacing": 2}),
+        "bust_facing": ("BUSTF", "Bust Facing / Cup Strip (x2)", max(ref_circ * 0.48, 200.0), 95.0, {"self_fabric": 2, "interfacing": 2}),
+        "crinoline_facing": ("CRIN", "Crinoline / Horsehair Hem Guard", max((hip if hip > 0 else ref_circ) * 1.2, 360.0), 80.0, {"crinoline": 1}),
+        "back_vent_facing": ("VENT", "Back Vent Facing", 110.0, 180.0, {"self_fabric": 1, "interfacing": 1}),
         "hem_facing": ("HFAC", "Hem Facing Strip", max((hip if hip > 0 else ref_circ) * 1.1, 350.0), 65.0, {"self_fabric": 1, "interfacing": 1}),
         "waistband": ("WB", "Contoured Waistband", waistband_w_mm, 80.0, {"self_fabric": 1, "interfacing": 1}),
+        "placket_guard": ("PLK", "Zip / Placket Guard Strip", 65.0, facing_h_mm, {"self_fabric": 1, "interfacing": 1}),
+        "bias_binding": ("BIAS", "Bias Binding Strip (45 deg)", max(ref_circ * 1.4, 500.0), 40.0, {"bias_tape": 1}),
         "interfacing": ("INT", "Fusible Interfacing / Buckram Map", max(ref_circ * 0.52, 240.0), max(length * 0.6, 180.0), {"interfacing": 1}),
         "lining": ("LIN", "Full Lining Block", max(ref_circ * 0.56, 260.0), max(length * 0.92, 220.0), {"lining": panel_count}),
+        "swim_lining": ("SWLIN", "Swimwear Lining Set", max(ref_circ * 0.5, 220.0), max(length * 0.7, 180.0), {"swim_lining": 2}),
         "boning_channels": ("BON", "Boning Channel Guide", max(ref_circ * 0.5, 220.0), max(length * 0.5, 160.0), {"boning_tape": panel_count + 1}),
+        "elastic_spec": ("ELAS", "Elastic / Edge Tension Guide", waistband_w_mm * 0.88, 35.0, {"elastic": 1}),
     }
 
     panels: list[dict] = []
@@ -235,6 +243,7 @@ def main() -> None:
             "garment_type": cfg.get("garment_type", "custom"),
             "blocks": [cfg.get("garment_type", "custom")],
             "extras": [],
+            "fabrics": [],
             "measurements": cfg.get("measurements", {}),
             "construction": cfg.get("construction", {}),
         }
@@ -258,6 +267,7 @@ def main() -> None:
         "panel_count_resolved": len(panels),
         "blocks_used": interpreted.get("blocks", []),
         "extras_used": interpreted.get("extras", []),
+        "fabrics_detected": interpreted.get("fabrics", []),
     }
 
     output_dir = Path("output")
@@ -269,6 +279,7 @@ def main() -> None:
         "garment_type": garment_type,
         "blocks": interpreted.get("blocks", []),
         "extras": interpreted.get("extras", []),
+        "fabrics": interpreted.get("fabrics", []),
         "grading_meta": grading_meta,
         "measurements": m,
         "construction": c,
