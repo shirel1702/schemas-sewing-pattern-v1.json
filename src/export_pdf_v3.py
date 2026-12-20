@@ -406,7 +406,9 @@ def compute_sa_polylines(
     poly = Polygon(outline)
     if not poly.is_valid:
         poly = poly.buffer(0)
-    outer = poly.buffer(sa_cm, join_style=2, mitre_limit=1.6, resolution=16)
+
+    # join_style=1 (round) מונע את חיתוך ה-mitre השטוח והמדרגות בקודקודים חדים
+    outer = poly.buffer(sa_cm, join_style=1, resolution=20)
     if outer.is_empty:
         return []
 
