@@ -165,7 +165,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
     quarter_bust = (bust + ease) / 4.0
     quarter_waist = (waist + ease * 0.6) / 4.0
     quarter_hip = (hip + ease * 0.6) / 4.0
-    dart_half = max(min((bust - waist) * 0.07, 1.8), 0.6)
+    dart_half = max(min((bust - waist) * 0.05, 1.3), 0.5)
 
     if part_key in ("fitted_blazer", "bomber_front"):
         w = max(quarter_bust + 2.5, 23.5)
@@ -201,11 +201,14 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         )
         outline.extend([(0.0, 0.0), (0.0, h - neck_drop)])
 
-        dart = [
-            (w * 0.46, h * 0.58),
-            (w * 0.46 - dart_half, waist_y),
-            (w * 0.46, waist_y - 12.5),
-            (w * 0.46 + dart_half, waist_y),
+        # פנס מרכזי מתכנס (קו מרכז + שתי רגליים קצרות, ללא קצה חד בקרקעית)
+        apex_x = w * 0.48
+        apex_y = h * 0.56
+        base_y = h * 0.22
+        dart_lines = [
+            [(apex_x, apex_y), (apex_x, base_y)],
+            [(apex_x, apex_y), (apex_x - dart_half, base_y)],
+            [(apex_x, apex_y), (apex_x + dart_half, base_y)],
         ]
         notches = [
             ((w * 0.80, armhole_y + 5.5), (-2.0, 0.0)),
@@ -213,9 +216,9 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         ]
         return {
             "outline": outline,
-            "darts": [dart],
+            "dart_lines": dart_lines,
             "notches": notches,
-            "fold_edge": None,
+            "fold_edge": "אמצע חזית / רוכסן",
             "grain_axis": "vertical",
         }
 
@@ -249,7 +252,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         outline.extend([(0.0, 0.0), (0.0, h - 2.2)])
         return {
             "outline": outline,
-            "darts": [],
+            "dart_lines": [],
             "notches": [((w * 0.85, armhole_y + 5.0), (-2.0, 0.0))],
             "fold_edge": "קו קיפול גב",
             "grain_axis": "vertical",
@@ -281,7 +284,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         ]
         return {
             "outline": outline,
-            "darts": [],
+            "dart_lines": [],
             "notches": notches,
             "fold_edge": None,
             "grain_axis": "vertical",
@@ -299,7 +302,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         outline.append((0.0, 0.0))
         return {
             "outline": outline,
-            "darts": [],
+            "dart_lines": [],
             "notches": [((w * 0.5, 0.0), (0.0, 2.0))],
             "fold_edge": "קו קיפול צווארון",
             "grain_axis": "horizontal",
@@ -311,7 +314,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         outline = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h), (0.0, 0.0)]
         return {
             "outline": outline,
-            "darts": [],
+            "dart_lines": [],
             "notches": [],
             "fold_edge": "קו קיפול ריב",
             "grain_axis": "horizontal",
@@ -330,7 +333,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         ]
         return {
             "outline": outline,
-            "darts": [],
+            "dart_lines": [],
             "notches": [],
             "fold_edge": None,
             "grain_axis": "vertical",
@@ -339,7 +342,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
     w = max(quarter_bust * 0.65, 16.0)
     h = max(length * 0.55, 24.0)
     outline = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h), (0.0, 0.0)]
-    return {"outline": outline, "darts": [], "notches": [], "fold_edge": None, "grain_axis": "vertical"}
+    return {"outline": outline, "dart_lines": [], "notches": [], "fold_edge": None, "grain_axis": "vertical"}
 
 
 def draw_calibration_page(c: canvas.Canvas, data: dict, font_name: str, total_pages: int) -> None:
@@ -479,7 +482,7 @@ def draw_blueprint_tile(
     font_name: str,
 ) -> None:
     outline = geom["outline"]
-    darts = geom.get("darts") or []
+    dart_lines = geom.get("dart_lines") or []
     notches = geom.get("notches") or []
     fold_edge = geom.get("fold_edge")
     grain_axis = geom.get("grain_axis", "vertical")
@@ -530,7 +533,8 @@ def draw_blueprint_tile(
         for i, (x, y) in enumerate(outline):
             dx, dy = x - cx, y - cy
             dist = math.hypot(dx, dy) or 1.0
-            px, py = to_pt(x + (dx / dist) * sa_cm, y + (dy / dist) * sa_cm)
+            eff_sa = min(sa_cm, dist * 0.16)
+            px, py = to_pt(x + (dx / dist) * eff_sa, y + (dy / dist) * eff_sa)
             if i == 0:
                 sa_path.moveTo(px, py)
             else:
@@ -541,18 +545,18 @@ def draw_blueprint_tile(
         c.drawPath(sa_path, stroke=1, fill=0)
         c.setDash()
 
-    for dart in darts:
-        if len(dart) >= 3:
+    # קווי פנס מתכנסים (אדום מקווקו, מופרד מכיוון החוט)
+    for seg in dart_lines:
+        if len(seg) >= 2:
             dpath = c.beginPath()
-            dx0, dy0 = to_pt(*dart[0])
+            dx0, dy0 = to_pt(*seg[0])
             dpath.moveTo(dx0, dy0)
-            for pt in dart[1:]:
+            for pt in seg[1:]:
                 px, py = to_pt(*pt)
                 dpath.lineTo(px, py)
-            dpath.close()
             c.setDash(3, 2)
             c.setStrokeColor(HexColor("#DC2626"))
-            c.setLineWidth(1.2)
+            c.setLineWidth(1.1)
             c.drawPath(dpath, stroke=1, fill=0)
             c.setDash()
 
@@ -568,7 +572,7 @@ def draw_blueprint_tile(
     safe_min_y = work_y + overlap_pt * 0.75
     safe_max_y = work_y + work_h - overlap_pt * 0.75
 
-    gcx, gcy = to_pt((min_x + max_x) / 2.0, (min_y + max_y) / 2.0)
+    gcx, gcy = to_pt((min_x + max_x) * 0.35, (min_y + max_y) * 0.56)
     gcx = max(min(gcx, safe_max_x - 35), safe_min_x + 35)
     gcy = max(min(gcy, safe_max_y - 24), safe_min_y + 24)
 
@@ -586,7 +590,7 @@ def draw_blueprint_tile(
             c.setFont(font_name, 8.2)
             c.drawCentredString(gcx, gcy - 13, heb_text(fold_edge, font_name))
     else:
-        half_len = min((max_y - min_y) * scale_pt_per_cm * 0.20, 38)
+        half_len = min((max_y - min_y) * scale_pt_per_cm * 0.18, 34)
         c.line(gcx, gcy - half_len, gcx, gcy + half_len)
         c.line(gcx - 3, gcy + half_len - 6, gcx, gcy + half_len)
         c.line(gcx + 3, gcy + half_len - 6, gcx, gcy + half_len)
