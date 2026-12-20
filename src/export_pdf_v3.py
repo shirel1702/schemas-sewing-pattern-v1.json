@@ -458,7 +458,7 @@ def draw_header_and_overlap(
 
     c.setFillColor(HexColor("#64748B"))
     c.setFont(font_name, 7.5)
-    c.drawRightString(w - 16 * mm, 8 * mm, heb_text("גזרי שוליים רק לפי הצורך וחפפי את סימני +", font_name))
+    c.drawRightString(w - 16 * mm, 4.5 * mm, heb_text("גזרי שוליים רק לפי הצורך וחפפי את סימני +", font_name))
     c.restoreState()
 
 
@@ -509,6 +509,10 @@ def draw_blueprint_tile(
         )
 
     c.saveState()
+    clip = c.beginPath()
+    clip.rect(work_x, work_y, work_w, work_h)
+    c.clipPath(clip, stroke=0)
+
     path = c.beginPath()
     x0, y0 = to_pt(*outline[0])
     path.moveTo(x0, y0)
@@ -559,7 +563,6 @@ def draw_blueprint_tile(
         p2 = to_pt(nx + dx, ny + dy)
         c.line(p1[0], p1[1], p2[0], p2[1])
 
-    # תוויות פנימיות של החלק — מוגבלות לתוך הגבולות הפנימיים של הדף
     safe_min_x = work_x + overlap_pt * 0.75
     safe_max_x = work_x + work_w - overlap_pt * 0.75
     safe_min_y = work_y + overlap_pt * 0.75
@@ -618,9 +621,9 @@ def main() -> None:
     w, h = A4
     overlap_pt = 15 * mm
     work_x = 16 * mm
-    work_y = 18 * mm
+    work_y = 19 * mm
     work_w = w - 32 * mm
-    work_h = h - 54 * mm
+    work_h = (h - 34 * mm) - work_y
 
     prepared = []
     for part_key in parts:
