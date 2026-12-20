@@ -250,7 +250,7 @@ def _signed_area(pts: list[tuple[float, float]]) -> float:
 
 
 def offset_polyline_normal(
-    pts: list[tuple[float, float]], offset_cm: float, miter_limit: float = 1.35
+    pts: list[tuple[float, float]], offset_cm: float, miter_limit: float = 1.25
 ) -> list[tuple[float, float]]:
     if len(pts) < 3 or abs(offset_cm) < 1e-6:
         return list(pts)
@@ -303,7 +303,7 @@ def offset_polyline_normal(
         else:
             bx, by = bx / bl, by / bl
             denom = bx * n_curr[0] + by * n_curr[1]
-            scale = d / max(denom, 0.55)
+            scale = d / max(denom, 0.65)
             if abs(scale) > max_offset:
                 scale = math.copysign(max_offset, scale)
             out.append((ring[i][0] + bx * scale, ring[i][1] + by * scale))
@@ -323,7 +323,7 @@ def clamp_sa_to_fold(
 ) -> list[tuple[float, float]]:
     if not fold_side or not sa_pts:
         return sa_pts
-    tol = 0.25
+    tol = 0.6
     clamped: list[tuple[float, float]] = []
     for x, y in sa_pts:
         if fold_side == "left" and x < min_x + tol:
@@ -427,7 +427,6 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         )
         outline.extend([(0.0, 0.0), (0.0, h - neck_drop)])
 
-        # פנס משולש ברור בתוך החזית (ללא גלישה לשול)
         apex_x = w * 0.46
         apex_y = h * 0.55
         base_y = h * 0.34
@@ -512,7 +511,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
             _cubic_sample((w * 1.03, h), (w * 0.67, h + 2.2), (w * 0.33, h + 2.2), (-w * 0.03, h), 12)
         )
         outline.append((0.0, 0.0))
-        notches = [((w * 0.5, -1.6), "פיק אמצע", 1)]
+        notches = [((w * 0.5, -1.0), "פיק אמצע", 1)]
         return {"outline": outline, "dart_lines": [], "notches": notches, "spec": spec}
 
     if part_key in ("rib_cuff_band", "waistband"):
@@ -681,11 +680,12 @@ def _draw_fold_xxx_line(
     p_a: tuple[float, float],
     p_b: tuple[float, float],
     font_name: str,
+    offset_pt: tuple[float, float] = (0.0, 0.0),
 ) -> None:
-    ax, ay = p_a
-    bx, by = p_b
+    ax, ay = p_a[0] + offset_pt[0], p_a[1] + offset_pt[1]
+    bx, by = p_b[0] + offset_pt[0], p_b[1] + offset_pt[1]
     dist = math.hypot(bx - ax, by - ay)
-    if dist < 12:
+    if dist < 14:
         return
     c.saveState()
     c.setStrokeColor(HexColor("#0D9488"))
@@ -693,10 +693,10 @@ def _draw_fold_xxx_line(
     c.setLineWidth(1.2)
     c.line(ax, ay, bx, by)
 
-    step = 18.0
+    step = 22.0
     count = max(int(dist // step), 1)
     angle_deg = math.degrees(math.atan2(by - ay, bx - ax))
-    c.setFont(font_name, 7.5)
+    c.setFont(font_name, 7.2)
     for i in range(1, count):
         t = i / count
         x = ax + (bx - ax) * t
@@ -704,7 +704,7 @@ def _draw_fold_xxx_line(
         c.saveState()
         c.translate(x, y)
         c.rotate(angle_deg)
-        c.drawCentredString(0, -2.5, "XXX")
+        c.drawCentredString(0, 2.2, "XXX")
         c.restoreState()
     c.restoreState()
 
@@ -795,14 +795,14 @@ def draw_blueprint_tile(
         c.drawPath(sa_path, stroke=1, fill=0)
         c.setDash()
 
-    # סימון כפל בד ב-XXX על הצלע המקופלת
+    # סימון כפל בד ב-XXX מעט פנימה מצלע הקיפול (ללא דריסת SA)
     if fold_label and fold_side:
         if fold_side == "left":
-            _draw_fold_xxx_line(c, to_pt(min_x, min_y), to_pt(min_x, max_y), font_name)
+            _draw_fold_xxx_line(c, to_pt(min_x, min_y), to_pt(min_x, max_y), font_name, (4.0, 0.0))
         elif fold_side == "right":
-            _draw_fold_xxx_line(c, to_pt(max_x, min_y), to_pt(max_x, max_y), font_name)
+            _draw_fold_xxx_line(c, to_pt(max_x, min_y), to_pt(max_x, max_y), font_name, (-4.0, 0.0))
         elif fold_side == "bottom":
-            _draw_fold_xxx_line(c, to_pt(min_x, min_y), to_pt(max_x, min_y), font_name)
+            _draw_fold_xxx_line(c, to_pt(min_x, min_y), to_pt(max_x, min_y), font_name, (0.0, 5.0))
 
     # פנסים (אדום)
     for seg in dart_lines:
@@ -819,41 +819,44 @@ def draw_blueprint_tile(
             c.drawPath(dpath, stroke=1, fill=0)
             c.setDash()
 
-    # פיקים מוצמדים לקו התפירה
+    # פיקים פנימיים קצרים על קו התפירה (בלי חריגה החוצה)
     c.setStrokeColor(HexColor("#0F172A"))
     c.setFillColor(HexColor("#0F172A"))
     c.setLineWidth(1.35)
     c.setFont(font_name, 7.2)
-    notch_len_pt = max(sa_cm * scale_pt_per_cm * 0.75, 5.0)
+    notch_len_pt = max(sa_cm * scale_pt_per_cm * 0.55, 4.5)
+    mid_x, mid_y = (min_x + max_x) * 0.5, (min_y + max_y) * 0.5
     for (nx, ny), note_lbl, count in notches:
         (cx, cy), (tx, ty) = _closest_on_polyline(outline, nx, ny)
         nx_in, ny_in = -ty, tx
-        mid_x, mid_y = (min_x + max_x) * 0.5, (min_y + max_y) * 0.5
         if (cx + nx_in - mid_x) ** 2 + (cy + ny_in - mid_y) ** 2 > (cx - nx_in - mid_x) ** 2 + (cy - ny_in - mid_y) ** 2:
             nx_in, ny_in = -nx_in, -ny_in
 
         offsets = [-3.0, 3.0] if count >= 2 else [0.0]
+        p_edge = to_pt(cx, cy)
         for off in offsets:
-            p_edge = to_pt(cx, cy)
             ex = p_edge[0] + tx * off
             ey = p_edge[1] + ty * off
             c.line(ex, ey, ex + nx_in * notch_len_pt, ey - ny_in * notch_len_pt)
 
-        p_lbl = to_pt(cx, cy)
-        lx = p_lbl[0] + nx_in * (notch_len_pt + 8)
-        ly = p_lbl[1] - ny_in * (notch_len_pt + 8)
-        if note_lbl and (work_x + 6 <= lx <= work_x + work_w - 6) and (work_y + 6 <= ly <= work_y + work_h - 6):
+        lx = p_edge[0] + nx_in * (notch_len_pt + 9)
+        ly = p_edge[1] - ny_in * (notch_len_pt + 9)
+        if note_lbl and (work_x + 8 <= lx <= work_x + work_w - 8) and (work_y + 12 <= ly <= work_y + work_h - 10):
             c.drawCentredString(lx, ly, heb_text(note_lbl, font_name))
 
-    # כיוון חוט + תיבת מפרט על החלק
-    safe_min_x = work_x + overlap_pt * 0.75
-    safe_max_x = work_x + work_w - overlap_pt * 0.75
-    safe_min_y = work_y + overlap_pt * 0.75
-    safe_max_y = work_y + work_h - overlap_pt * 0.75
+    # כיוון חוט + תיבת מפרט ברוחב מותאם (לא גולשת בחלקים צרים)
+    piece_w_pt = (max_x - min_x) * scale_pt_per_cm
+    box_w = max(min(piece_w_pt * 0.86, 108), 64)
+    box_h = 31
+
+    safe_min_x = work_x + overlap_pt * 0.65
+    safe_max_x = work_x + work_w - overlap_pt * 0.65
+    safe_min_y = work_y + overlap_pt * 0.65
+    safe_max_y = work_y + work_h - overlap_pt * 0.65
 
     gcx, gcy = to_pt((min_x + max_x) * 0.5, (min_y + max_y) * 0.56)
-    gcx = max(min(gcx, safe_max_x - 56), safe_min_x + 56)
-    gcy = max(min(gcy, safe_max_y - 46), safe_min_y + 46)
+    gcx = max(min(gcx, safe_max_x - box_w / 2 - 4), safe_min_x + box_w / 2 + 4)
+    gcy = max(min(gcy, safe_max_y - 46), safe_min_y + box_h + 14)
 
     c.setStrokeColor(HexColor("#475569"))
     c.setFillColor(HexColor("#0F172A"))
@@ -875,19 +878,20 @@ def draw_blueprint_tile(
         c.drawCentredString(gcx, gcy + half_len + 5, heb_text("כיוון חוט", font_name))
         box_y = gcy - half_len - 38
 
-    box_w = 104
-    box_h = 31
+    box_y = max(min(box_y, safe_max_y - box_h - 4), safe_min_y + 4)
+
     c.setFillColor(HexColor("#FFFFFF"))
     c.setStrokeColor(HexColor("#334155"))
     c.setLineWidth(0.8)
     c.rect(gcx - box_w / 2, box_y, box_w, box_h, fill=1, stroke=1)
 
+    font_spec = 7.4 if box_w >= 85 else 6.4
     c.setFillColor(HexColor("#0F172A"))
-    c.setFont(font_name, 7.6)
-    c.drawRightString(gcx + box_w / 2 - 5, box_y + 21, heb_text(f"בד: {spec.get('fabric_qty', 'x2')}", font_name))
-    c.drawRightString(gcx + box_w / 2 - 5, box_y + 11.5, heb_text(f"בטנה: {spec.get('lining_qty', 'x2')}", font_name))
+    c.setFont(font_name, font_spec)
+    c.drawRightString(gcx + box_w / 2 - 4, box_y + 21, heb_text(f"בד: {spec.get('fabric_qty', 'x2')}", font_name))
+    c.drawRightString(gcx + box_w / 2 - 4, box_y + 11.5, heb_text(f"בטנה: {spec.get('lining_qty', 'x2')}", font_name))
     c.drawRightString(
-        gcx + box_w / 2 - 5,
+        gcx + box_w / 2 - 4,
         box_y + 2.5,
         heb_text(f"פליזלין: {spec.get('interfacing_flag', 'לא')}", font_name),
     )
