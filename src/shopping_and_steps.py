@@ -13,6 +13,20 @@ def build_shopping_list(garment_type: str, measurements: dict, construction: dic
     roll_width_cm = 145.0
     sa_buffer_m = (sa_cm * 2.0) / 100.0
 
+    if garment_type == "fitted_blazer":
+        jacket_len_cm = max(length, 58.0)
+        yardage_m = round((jacket_len_cm * 2.6) / 100.0 + sa_buffer_m, 2)
+        lining_m = round(yardage_m * 0.85, 2)
+        interfacing_m = round((jacket_len_cm * 1.2) / 100.0, 2)
+
+        return [
+            {"item": "Self fabric (suiting wool/crepe/twill)", "qty": f"{yardage_m} m", "notes": "145 cm width, waist-shaping panels"},
+            {"item": "Lining fabric (cupro/acetate/bemberg)", "qty": f"{lining_m} m", "notes": "Body + sleeves"},
+            {"item": "Fusible woven interfacing (hair canvas/chest piece)", "qty": f"{interfacing_m} m", "notes": "Front lapels, collar & facings"},
+            {"item": "Shoulder pads + sleeve heads", "qty": "1 pair each", "notes": "Structured silhouette"},
+            {"item": "Buttons & thread", "qty": "2-4 pcs / 2 spools", "notes": "Color-matched"},
+        ]
+
     if garment_type == "corset_panel":
         height_cm = max(length, 24.0)
         seg_w = max(bust, waist, hip) / panels + sa_cm * 2.0
@@ -44,7 +58,6 @@ def build_shopping_list(garment_type: str, measurements: dict, construction: dic
             {"item": "Thread", "qty": "1-2 spools", "notes": "Color-matched"},
         ]
 
-    # circle_skirt (ברירת מחדל)
     radius_cm = (waist / (2.0 * math.pi)) + length + sa_cm * 2.0
     diameter_m = round((radius_cm * 2.0) / 100.0 + 0.25, 2)
     yardage_m = max(diameter_m, 1.2)
@@ -62,6 +75,15 @@ def build_shopping_list(garment_type: str, measurements: dict, construction: dic
 def build_sewing_steps(garment_type: str, measurements: dict, construction: dict) -> list[dict]:
     sa = construction.get("seam_allowance_cm", 1.5)
     panels = construction.get("panel_count", 4)
+
+    if garment_type == "fitted_blazer":
+        return [
+            {"step": 1, "title": "Cut & Fuse", "detail": f"Cut {panels} outer panels, lining, and collar/facing pieces with {sa} cm SA; fuse interfacing.", "press": "Steam-press flat and cool on board.", "pitfall": "Fusing past the fold line of lapels."},
+            {"step": 2, "title": "Waist Suppression & Seams", "detail": "Sew princess/side panels to shape the waist and clip curves at armscye.", "press": "Press seams open over tailor's ham.", "pitfall": "Pinching waist darts unevenly left vs right."},
+            {"step": 3, "title": "Collar & Lapels", "detail": "Join upper/under collar and attach facing to front edges; understitch cleanly.", "press": "Roll seam slightly to underside.", "pitfall": "Asymmetric lapel roll."},
+            {"step": 4, "title": "Sleeves & Pads", "detail": "Ease sleeve heads into armholes, tack shoulder pads and sleeve heads.", "press": "Steam sleeve cap without creasing crown.", "pitfall": "Puckers at crown of sleeve."},
+            {"step": 5, "title": "Lining & Hem", "detail": "Bag or slip-stitch lining to hem and cuffs, then complete buttonholes.", "press": "Final press with press cloth.", "pitfall": "Lining pulling hem upward."},
+        ]
 
     if garment_type == "corset_panel":
         return [
