@@ -1,15 +1,19 @@
 name: Build Sewing Pattern
 
 on:
-  workflow_dispatch:
-    inputs:
-      garment_prompt:
-        description: "Optional description (e.g. fitted waist blazer, corset, balloon skirt)"
-        required: false
-        type: string
   push:
     branches:
       - main
+  workflow_dispatch:
+    inputs:
+      garment_prompt:
+        description: "Free-text garment request"
+        required: false
+        default: ""
+      measurements_json:
+        description: "JSON payload from live app"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -24,19 +28,41 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.11"
 
       - name: Install PDF dependency
-        run: pip install reportlab
+        run: python -m pip install --upgrade pip reportlab
 
-      - name: Optional AI intake from prompt
-        if: inputs.garment_prompt != '' && env.GEMINI_API_KEY != ''
+      - name: Apply live app inputs if provided
+        shell: bash
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GARMENT_PROMPT: ${{ inputs.garment_prompt }}
-        run: python src/ai_intake.py
+          INPUT_MEASUREMENTS_JSON: ${{ inputs.measurements_json }}
+          INPUT_GARMENT_PROMPT: ${{ inputs.garment_prompt }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          raw_json = os.environ.get("INPUT_MEASUREMENTS_JSON", "").strip()
+          raw_prompt = os.environ.get("INPUT_GARMENT_PROMPT", "").strip()
+
+          cfg_path = Path("config/measurements.json")
+          cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.exists() else {}
+
+          if raw_json:
+              cfg = json.loads(raw_json)
+          if raw_prompt:
+              cfg["prompt"] = raw_prompt
+
+          if raw_json or raw_prompt:
+              cfg_path.parent.mkdir(parents=True, exist_ok=True)
+              cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+          PY
 
       - name: Run pattern generator
+        env:
+          GARMENT_PROMPT: ${{ inputs.garment_prompt }}
         run: |
           python src/main.py
           python src/export_pdf_v3.py
@@ -44,16 +70,7 @@ jobs:
       - name: Upload generated files
         uses: actions/upload-artifact@v4
         with:
-          name: pattern-output
-          path: output/
-
-      - name: Publish PDF to latest Release
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="latest-pattern"
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "Latest Pattern PDF" --notes "Auto-built print-ready sewing pattern."
-          fi
-          gh release upload "$TAG" output/pattern_A4.pdf --clobber
+          name: sewing-pattern-output
+          path: |
+            output/pattern.json
+            output/pattern_A4.pdf
