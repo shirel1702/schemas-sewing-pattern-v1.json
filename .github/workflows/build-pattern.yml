@@ -67,10 +67,23 @@ jobs:
           python src/main.py
           python src/export_pdf_v3.py
 
-      - name: Upload generated files
+      - name: Upload generated files artifact
         uses: actions/upload-artifact@v4
         with:
           name: sewing-pattern-output
           path: |
             output/pattern.json
             output/pattern_A4.pdf
+
+      - name: Publish latest PDF and JSON to Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="latest-pattern"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" output/pattern_A4.pdf output/pattern.json --clobber
+          else
+            gh release create "$TAG" output/pattern_A4.pdf output/pattern.json \
+              --title "Latest Sewing Pattern" \
+              --notes "Auto-generated pattern files from GitHub Actions"
+          fi
