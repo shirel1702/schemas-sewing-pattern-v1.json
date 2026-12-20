@@ -2,40 +2,43 @@ name: Debug Export Pattern
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Python
+      - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - name: Install dependencies
-        run: pip install --upgrade pip && pip install reportlab shapely
+      - name: Install packages
+        run: python -m pip install --upgrade pip && python -m pip install reportlab shapely
 
-      - name: Run export script and inspect output
+      - name: Run export and save log
         run: |
-          set -e
-          python src/export_pdf_v3.py
-          echo "--- PWD ---"
-          pwd
-          echo "--- ROOT ---"
-          ls -la
-          echo "--- OUTPUT ---"
-          ls -la output || true
+          mkdir -p output
+          {
+            echo "BRANCH: ${GITHUB_REF_NAME}"
+            echo "PWD: $(pwd)"
+            ls -la
+            ls -la src output || true
+            python -u src/export_pdf_v3.py
+            echo "EXIT_CODE=$?"
+            ls -la output || true
+          } 2>&1 | tee output/debug_run.log
 
-      - name: Upload output folder
+      - name: Upload log and outputs
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: debug-output
+          name: debug-bundle
           path: output/
           if-no-files-found: warn
