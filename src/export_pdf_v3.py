@@ -57,6 +57,11 @@ def register_hebrew_font() -> str:
     return "Helvetica"
 
 
+def _swap_parens(text: str) -> str:
+    table = str.maketrans({"(": ")", ")": "("})
+    return text.translate(table)
+
+
 def _reverse_hebrew_runs(text: str) -> str:
     tokens = re.split(r"(\s+|[()|—\-]+)", text)
     out = []
@@ -64,8 +69,7 @@ def _reverse_hebrew_runs(text: str) -> str:
 
     def flush_heb() -> None:
         if heb_buf:
-            joined = "".join(heb_buf)
-            out.append(joined[::-1])
+            out.append("".join(heb_buf)[::-1])
             heb_buf.clear()
 
     for tok in tokens:
@@ -79,7 +83,7 @@ def _reverse_hebrew_runs(text: str) -> str:
             flush_heb()
             out.append(tok)
     flush_heb()
-    return "".join(reversed(out))
+    return _swap_parens("".join(reversed(out)))
 
 
 def heb_text(text: str, font_name: str) -> str:
@@ -92,7 +96,7 @@ def heb_text(text: str, font_name: str) -> str:
     try:
         from bidi.algorithm import get_display  # type: ignore
 
-        return get_display(text)
+        return _swap_parens(get_display(text))
     except Exception:
         return _reverse_hebrew_runs(text)
 
@@ -254,17 +258,31 @@ def draw_stitch_guide_header(
     c.setFillColor(black)
     c.setFont(font_name, 10)
     c.drawRightString(
-        w - 16 * mm,
+        w - 34 * mm,
         h - 18 * mm,
         heb_text(f"דף {page_num}/{total_pages} | משבצת R{row_idx}-C{col_idx} | חלק: {part_he}", font_name),
     )
     c.setFont(font_name, 8.5)
     c.drawRightString(
-        w - 16 * mm,
+        w - 34 * mm,
         h - 24 * mm,
         heb_text(f"למעלה: {up_txt} | למטה: {dn_txt} | ימין: {rt_txt} | שמאל: {lt_txt}", font_name),
     )
 
+    # מפת 2x2 קטנה שמסמנת איזה דף מחברים עכשיו
+    map_x = 16 * mm
+    map_y = h - 29 * mm
+    cell = 7 * mm
+    for rr in range(rows):
+        for cc in range(cols):
+            rx = map_x + cc * cell
+            ry = map_y + (rows - 1 - rr) * cell
+            is_cur = (rr + 1 == row_idx) and (cc + 1 == col_idx)
+            c.setFillColor(HexColor("#2563EB") if is_cur else HexColor("#E2E8F0"))
+            c.rect(rx, ry, cell - 1 * mm, cell - 1 * mm, fill=1, stroke=1)
+
+    # צלבי הדבקה בפינות אזור העבודה
+    c.setStrokeColor(black)
     for x, y in [
         (16 * mm, h - 38 * mm),
         (w - 16 * mm, h - 38 * mm),
@@ -276,28 +294,59 @@ def draw_stitch_guide_header(
     c.restoreState()
 
 
-def draw_curved_panel_polygon(
+def draw_panel_tile(
     c: canvas.Canvas,
     points_cm: list[tuple[float, float]],
-    offset_x_pt: float,
-    offset_y_pt: float,
+    work_x: float,
+    work_y: float,
+    work_w: float,
+    work_h: float,
+    row_idx: int,
+    col_idx: int,
+    rows: int,
+    cols: int,
     scale_pt_per_cm: float,
     sa_cm: float,
+    font_name: str,
 ) -> None:
     if len(points_cm) < 3:
         return
-    c.saveState()
-    path = c.beginPath()
-    x0, y0 = points_cm[0]
-    path.moveTo(offset_x_pt + x0 * scale_pt_per_cm, offset_y_pt + y0 * scale_pt_per_cm)
-    for x, y in points_cm[1:]:
-        path.lineTo(offset_x_pt + x * scale_pt_per_cm, offset_y_pt + y * scale_pt_per_cm)
-    path.close()
 
-    c.setStrokeColor(black)
-    c.setLineWidth(1.4)
+    min_x = min(p[0] for p in points_cm)
+    max_x = max(p[0] for p in points_cm)
+    min_y = min(p[1] for p in points_cm)
+    max_y = max(p[1] for p in points_cm)
+
+    total_w_pt = (max_x - min_x) * scale_pt_per_cm
+    total_h_pt = (max_y - min_y) * scale_pt_per_cm
+
+    grid_ox = work_x + (work_w * cols - total_w_pt) / 2.0 - (col_idx - 1) * work_w
+    grid_oy = work_y + (work_h * rows - total_h_pt) / 2.0 - (rows - row_idx) * work_h
+
+    c.saveState()
+    clip = c.beginPath()
+    clip.rect(work_x, work_y, work_w, work_h)
+    c.clipPath(clip, stroke=0)
+
+    def to_pt(x_cm: float, y_cm: float) -> tuple[float, float]:
+        return (
+            grid_ox + (x_cm - min_x) * scale_pt_per_cm,
+            grid_oy + (y_cm - min_y) * scale_pt_per_cm,
+        )
+
+    # קו גזרה/תפירה רציף
+    path = c.beginPath()
+    x0, y0 = to_pt(*points_cm[0])
+    path.moveTo(x0, y0)
+    for pt in points_cm[1:]:
+        px, py = to_pt(*pt)
+        path.lineTo(px, py)
+    path.close()
+    c.setStrokeColor(HexColor("#0F172A"))
+    c.setLineWidth(1.8)
     c.drawPath(path, stroke=1, fill=0)
 
+    # קו תוספת תפר (SA) מקווקו
     if sa_cm > 0:
         cx = sum(p[0] for p in points_cm) / len(points_cm)
         cy = sum(p[1] for p in points_cm) / len(points_cm)
@@ -307,16 +356,29 @@ def draw_curved_panel_polygon(
             dist = math.hypot(dx, dy) or 1.0
             sx = x + (dx / dist) * sa_cm
             sy = y + (dy / dist) * sa_cm
-            px = offset_x_pt + sx * scale_pt_per_cm
-            py = offset_y_pt + sy * scale_pt_per_cm
+            px, py = to_pt(sx, sy)
             if i == 0:
                 sa_path.moveTo(px, py)
             else:
                 sa_path.lineTo(px, py)
         sa_path.close()
-        c.setDash(4, 3)
-        c.setLineWidth(0.8)
+        c.setDash(5, 3)
+        c.setStrokeColor(HexColor("#2563EB"))
+        c.setLineWidth(1.0)
         c.drawPath(sa_path, stroke=1, fill=0)
+        c.setDash()
+
+    # חץ כיוון חוט (Grainline) במרכז הגזרה
+    gcx, gcy = to_pt((min_x + max_x) / 2.0, (min_y + max_y) / 2.0)
+    arrow_len = min(total_h_pt * 0.35, 70)
+    c.setStrokeColor(HexColor("#475569"))
+    c.setLineWidth(1.1)
+    c.line(gcx, gcy - arrow_len / 2, gcx, gcy + arrow_len / 2)
+    c.line(gcx - 4, gcy + arrow_len / 2 - 7, gcx, gcy + arrow_len / 2)
+    c.line(gcx + 4, gcy + arrow_len / 2 - 7, gcx, gcy + arrow_len / 2)
+    c.setFont(font_name, 8)
+    c.drawCentredString(gcx, gcy - arrow_len / 2 - 11, heb_text("כיוון חוט", font_name))
+
     c.restoreState()
 
 
@@ -341,8 +403,10 @@ def main() -> None:
 
     page_num = 2
     w, h = A4
-    work_w = w - 40 * mm
-    work_h = h - 62 * mm
+    work_x = 18 * mm
+    work_y = 18 * mm
+    work_w = w - 36 * mm
+    work_h = h - 58 * mm
 
     for part_key in parts:
         pts_cm = build_panel_points_cm(part_key, m, c_cfg)
@@ -353,19 +417,29 @@ def main() -> None:
 
         span_w_cm = max(max_x - min_x, 1.0)
         span_h_cm = max(max_y - min_y, 1.0)
-        scale_pt_per_cm = (
-            min((work_w * cols) / (span_w_cm * 28.3465), (work_h * rows) / (span_h_cm * 28.3465))
-            * 28.3465
-        )
-        scale_pt_per_cm = max(min(scale_pt_per_cm, 6.5), 2.2)
+
+        scale_w = (work_w * cols * 0.92) / span_w_cm
+        scale_h = (work_h * rows * 0.92) / span_h_cm
+        scale_pt_per_cm = max(min(scale_w, scale_h, 7.0), 2.5)
 
         for r in range(1, rows + 1):
             for col in range(1, cols + 1):
                 draw_stitch_guide_header(c, page_num, total_pages, r, col, rows, cols, part_key, font_name)
-                tile_ox = 20 * mm - (col - 1) * (work_w * 0.55)
-                tile_oy = 22 * mm - (rows - r) * (work_h * 0.55)
-                shifted = [(x - min_x, y - min_y) for x, y in pts_cm]
-                draw_curved_panel_polygon(c, shifted, tile_ox, tile_oy, scale_pt_per_cm, sa_cm)
+                draw_panel_tile(
+                    c,
+                    pts_cm,
+                    work_x,
+                    work_y,
+                    work_w,
+                    work_h,
+                    r,
+                    col,
+                    rows,
+                    cols,
+                    scale_pt_per_cm,
+                    sa_cm,
+                    font_name,
+                )
                 c.showPage()
                 page_num += 1
 
