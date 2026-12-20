@@ -18,7 +18,9 @@ OUTPUT_PDF = Path("output/pattern_A4.pdf")
 PT_PER_CM = 28.3464567
 
 HEBREW_PART_LABELS = {
-    "fitted_blazer": "גוף ג'קט / בומבר (עם פנס)",
+    "bomber_front": "חזית בומבר (עם פנס ורוכסן)",
+    "bomber_back": "גב בומבר",
+    "fitted_blazer": "גוף ג'קט / בומבר (חזית + גב)",
     "corset_panel": "פאנל מחוך",
     "balloon_skirt": "חצאית בלון",
     "circle_skirt": "חצאית פעמון",
@@ -122,99 +124,221 @@ def load_pattern_data() -> dict:
         "has_lining": True,
     }
     return {
-        "title": cfg.get("title") or cfg.get("prompt") or "Custom Garment",
+        "title": cfg.get("title") or cfg.get("prompt") or "בומבר מזמש שוקולד",
         "garment_type": cfg.get("garment_type") or "bomber_jacket",
         "blocks": cfg.get("blocks") or ["fitted_blazer"],
         "extras": cfg.get("extras") or ["bomber_collar", "sleeve", "front_facing"],
-        "fabrics": cfg.get("fabrics") or [],
+        "fabrics": cfg.get("fabrics") or ["suede"],
         "measurements": measurements,
         "construction": construction,
     }
 
 
-def build_panel_geometry_cm(part_key: str, m: dict, c: dict) -> dict:
+def _cubic_sample(p0, p1, p2, p3, steps: int = 12) -> list[tuple[float, float]]:
+    pts = []
+    for i in range(steps + 1):
+        t = i / steps
+        mt = 1.0 - t
+        x = (
+            (mt**3) * p0[0]
+            + 3 * (mt**2) * t * p1[0]
+            + 3 * mt * (t**2) * p2[0]
+            + (t**3) * p3[0]
+        )
+        y = (
+            (mt**3) * p0[1]
+            + 3 * (mt**2) * t * p1[1]
+            + 3 * mt * (t**2) * p2[1]
+            + (t**3) * p3[1]
+        )
+        pts.append((x, y))
+    return pts
+
+
+def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
     bust = float(m.get("bust_cm", 81))
     waist = float(m.get("waist_cm", 70))
     hip = float(m.get("hip_cm", 90))
     length = float(m.get("length_cm", 58))
-    ease = float(m.get("ease_cm", 2.0))
-    panels = max(int(c.get("panel_count", 6)), 2)
+    ease = float(m.get("ease_cm", 6.0))
 
-    ref = max(bust, waist, hip) + ease
-    panel_w = max(ref / panels, 16.0)
-    dart_depth = max(min((bust - waist) * 0.14, 3.2), 0.8)
+    quarter_bust = (bust + ease) / 4.0
+    quarter_waist = (waist + ease * 0.6) / 4.0
+    quarter_hip = (hip + ease * 0.6) / 4.0
+    dart_half = max(min((bust - waist) * 0.07, 1.8), 0.6)
+
+    if part_key in ("fitted_blazer", "bomber_front"):
+        w = max(quarter_bust + 2.5, 23.5)
+        h = max(length, 54.0)
+        neck_w = 7.2
+        neck_drop = 8.2
+        shoulder_y = h - 3.6
+        armhole_y = h * 0.63
+        waist_y = h * 0.45
+
+        outline = []
+        # פתח צוואר מעוגל -> כתף משופעת
+        outline.extend(_cubic_sample((0.0, h - neck_drop), (0.0, h - 1.2), (neck_w * 0.55, h), (neck_w, h), 8))
+        outline.append((w * 0.86, shoulder_y))
+        # ארמהול מעוגל (Bézier)
+        outline.extend(
+            _cubic_sample(
+                (w * 0.86, shoulder_y),
+                (w * 1.04, shoulder_y - 7.0),
+                (w * 0.76, armhole_y + 3.0),
+                (w * 0.78, armhole_y),
+                12,
+            )
+        )
+        # צד גוף: מותן -> ירך
+        outline.extend(
+            _cubic_sample(
+                (w * 0.78, armhole_y),
+                (w * 0.73, waist_y + 3.0),
+                (quarter_waist + 1.4, waist_y),
+                (quarter_hip + 1.8, 0.0),
+                10,
+            )
+        )
+        # מכפלת -> חזית מרכזית (רוכסן)
+        outline.append((0.0, 0.0))
+        outline.append((0.0, h - neck_drop))
+
+        dart = [
+            (w * 0.46, h * 0.58),
+            (w * 0.46 - dart_half, waist_y),
+            (w * 0.46, waist_y - 12.5),
+            (w * 0.46 + dart_half, waist_y),
+        ]
+        notches = [
+            ((w * 0.80, armhole_y + 5.5), (-2.0, 0.0)),  # סימן התאמה לשרוול
+            ((quarter_waist + 1.2, waist_y), (-2.0, 0.0)),  # קו מותן
+        ]
+        return {
+            "outline": outline,
+            "darts": [dart],
+            "notches": notches,
+            "fold_edge": None,
+            "grain_axis": "vertical",
+        }
+
+    if part_key == "bomber_back":
+        w = max(quarter_bust + 3.0, 24.5)
+        h = max(length, 54.0)
+        neck_w = 7.6
+        shoulder_y = h - 2.4
+        armhole_y = h * 0.65
+        waist_y = h * 0.45
+
+        outline = [(0.0, h - 2.2), (neck_w, h), (w * 0.88, shoulder_y)]
+        outline.extend(
+            _cubic_sample(
+                (w * 0.88, shoulder_y),
+                (w * 1.05, shoulder_y - 6.0),
+                (w * 0.82, armhole_y + 2.0),
+                (w * 0.84, armhole_y),
+                10,
+            )
+        )
+        outline.extend(
+            _cubic_sample(
+                (w * 0.84, armhole_y),
+                (w * 0.80, waist_y),
+                (quarter_hip + 2.0, 6.0),
+                (quarter_hip + 2.2, 0.0),
+                10,
+            )
+        )
+        outline.extend([(0.0, 0.0), (0.0, h - 2.2)])
+        return {
+            "outline": outline,
+            "darts": [],
+            "notches": [((w * 0.85, armhole_y + 5.0), (-2.0, 0.0))],
+            "fold_edge": "ימין (קו קיפול גב)",
+            "grain_axis": "vertical",
+        }
 
     if part_key == "sleeve":
-        w = max(bust * 0.42, 30.0)
-        h = max(length * 0.92, 36.0)
-        pts = [(0.0, h * 0.70)]
-        for i in range(1, 13):
-            t = i / 12.0
-            x = t * w
-            y = h * 0.70 + math.sin(t * math.pi) * (h * 0.30)
-            pts.append((x, y))
-        pts.append((w * 0.82, 0.0))
-        pts.append((w * 0.18, 0.0))
-        return {"outline": pts, "darts": []}
+        cap_h = max(bust * 0.175, 13.5)
+        bicep_w = max(bust * 0.43, 34.0)
+        cuff_w = max(waist * 0.34, 23.0)
+        len_s = max(length * 0.96, 54.0)
 
-    if "collar" in part_key or part_key == "waistband":
-        w = max(waist * 0.65, 38.0)
-        h = 9.5
-        pts = []
-        for i in range(9):
-            t = i / 8.0
-            pts.append((t * w, math.sin(t * math.pi) * 1.4))
-        for i in range(8, -1, -1):
-            t = i / 8.0
-            pts.append((t * w, h + math.sin(t * math.pi) * 2.0))
-        return {"outline": pts, "darts": []}
+        outline = [(0.0, len_s - cap_h)]
+        # ראש שרוול מעוגל סימטרי-קל
+        outline.extend(
+            _cubic_sample(
+                (0.0, len_s - cap_h),
+                (bicep_w * 0.24, len_s + 1.5),
+                (bicep_w * 0.76, len_s + 1.5),
+                (bicep_w, len_s - cap_h),
+                16,
+            )
+        )
+        # קו שרוול צדדי לפרק כף היד
+        dx = (bicep_w - cuff_w) / 2.0
+        outline.append((bicep_w - dx, 0.0))
+        outline.append((dx, 0.0))
+        outline.append((0.0, len_s - cap_h))
+
+        notches = [
+            ((bicep_w * 0.5, len_s + 1.0), (0.0, -2.5)),  # שיא ראש שרוול
+            ((bicep_w * 0.22, len_s - cap_h + 2.0), (1.8, -1.0)),  # סימן קדמי
+            ((bicep_w * 0.82, len_s - cap_h + 2.0), (-1.8, -1.0)),  # סימן אחורי
+        ]
+        return {
+            "outline": outline,
+            "darts": [],
+            "notches": notches,
+            "fold_edge": None,
+            "grain_axis": "vertical",
+        }
+
+    if "collar" in part_key:
+        w = max(waist * 0.68, 44.0)
+        h = 9.0
+        outline = []
+        outline.extend(_cubic_sample((0.0, 0.0), (w * 0.33, -1.6), (w * 0.67, -1.6), (w, 0.0), 10))
+        outline.append((w * 1.03, h))
+        outline.extend(_cubic_sample((w * 1.03, h), (w * 0.67, h + 2.2), (w * 0.33, h + 2.2), (-w * 0.03, h), 10))
+        outline.append((0.0, 0.0))
+        return {
+            "outline": outline,
+            "darts": [],
+            "notches": [((w * 0.5, 0.0), (0.0, 2.0))],
+            "fold_edge": "קו קיפול צווארון (אמצע)",
+            "grain_axis": "horizontal",
+        }
 
     if part_key == "rib_cuff_band":
-        w = max(waist * 0.36, 22.0)
-        h = 10.5
-        return {"outline": [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)], "darts": []}
+        w = max(waist * 0.42, 28.0)
+        h = 9.0
+        outline = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h), (0.0, 0.0)]
+        return {
+            "outline": outline,
+            "darts": [],
+            "notches": [],
+            "fold_edge": "קו קיפול ריב",
+            "grain_axis": "horizontal",
+        }
 
-    if "skirt" in part_key:
-        top_w = max(panel_w * 0.78, 16.0)
-        bot_w = max(panel_w * 1.55, 28.0)
-        h = max(length, 32.0)
-        off = (bot_w - top_w) / 2.0
-        pts = [(off, h), (off + top_w, h), (bot_w, 0.0)]
-        for i in range(8, -1, -1):
-            t = i / 8.0
-            pts.append((t * bot_w, math.sin(t * math.pi) * 2.2))
-        return {"outline": pts, "darts": []}
+    if part_key == "front_facing":
+        w = 8.5
+        h = max(length - 2.0, 52.0)
+        outline = [(0.0, 0.0), (w, 0.0), (w - 1.2, h * 0.78), (w * 0.65, h), (0.0, h - 7.5), (0.0, 0.0)]
+        return {
+            "outline": outline,
+            "darts": [],
+            "notches": [],
+            "fold_edge": None,
+            "grain_axis": "vertical",
+        }
 
-    if part_key in ("fitted_blazer", "corset_panel"):
-        h = min(max(length, 38.0), 72.0)
-        w = max(panel_w * 1.28, 22.0)
-        neck_w = w * 0.34
-        shoulder_drop = h * 0.07
-        armhole_y = h * 0.73
-        waist_y = h * 0.48
-        hip_flare = w * 0.07
-
-        pts = [
-            (0.0, h),
-            (neck_w, h - 1.2),
-            (w * 0.86, h - shoulder_drop),
-            (w * 0.96, armhole_y + (h - armhole_y) * 0.45),
-            (w * 0.74, armhole_y),
-            (w * 0.70, waist_y),
-            (w + hip_flare, 0.0),
-            (0.0, 0.0),
-        ]
-        dart = [
-            (w * 0.42, h * 0.62),
-            (w * 0.42 - dart_depth * 0.6, waist_y),
-            (w * 0.42, waist_y - h * 0.16),
-            (w * 0.42 + dart_depth * 0.6, waist_y),
-        ]
-        return {"outline": pts, "darts": [dart]}
-
-    w = max(panel_w * 0.58, 12.0)
-    h = min(max(length * 0.70, 18.0), 62.0)
-    return {"outline": [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)], "darts": []}
+    # חלקי עזר אחרים
+    w = max(quarter_bust * 0.65, 16.0)
+    h = max(length * 0.55, 24.0)
+    outline = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h), (0.0, 0.0)]
+    return {"outline": outline, "darts": [], "notches": [], "fold_edge": None, "grain_axis": "vertical"}
 
 
 def draw_calibration_page(c: canvas.Canvas, data: dict, font_name: str, total_pages: int) -> None:
@@ -224,15 +348,15 @@ def draw_calibration_page(c: canvas.Canvas, data: dict, font_name: str, total_pa
 
     c.setFont(font_name, 14)
     c.drawRightString(
-        w - 24 * mm,
-        h - 22 * mm,
+        w - 22 * mm,
+        h - 20 * mm,
         heb_text(f"עמוד כיול 1/{total_pages} — הדפסה ב-100% (Actual Size)", font_name),
     )
 
-    title = str(data.get("title") or "Custom Garment")
-    gtype = str(data.get("garment_type") or "garment")
+    title = str(data.get("title") or "בומבר מזמש שוקולד")
+    gtype = str(data.get("garment_type") or "bomber_jacket")
     c.setFont(font_name, 10)
-    c.drawRightString(w - 24 * mm, h - 30 * mm, heb_text(f"גזרה: {title} ({gtype})", font_name))
+    c.drawRightString(w - 22 * mm, h - 28 * mm, heb_text(f"גזרה: {title} ({gtype})", font_name))
 
     meta = (
         f"Bust: {m.get('bust_cm', 81)} | Waist: {m.get('waist_cm', 70)} | "
@@ -240,10 +364,10 @@ def draw_calibration_page(c: canvas.Canvas, data: dict, font_name: str, total_pa
         f"SA: {c_cfg.get('seam_allowance_cm', 1.5)} cm"
     )
     c.setFont(font_name, 9)
-    c.drawRightString(w - 24 * mm, h - 37 * mm, meta)
+    c.drawRightString(w - 22 * mm, h - 35 * mm, meta)
 
     box_size = 100 * mm
-    box_x = 24 * mm
+    box_x = 22 * mm
     box_y = h - 46 * mm - box_size
     c.setStrokeColor(black)
     c.setLineWidth(1.5)
@@ -251,10 +375,16 @@ def draw_calibration_page(c: canvas.Canvas, data: dict, font_name: str, total_pa
     c.setFont(font_name, 11)
     c.drawString(box_x + 6 * mm, box_y + box_size / 2, "10cm x 10cm")
 
+    c.setFont(font_name, 9.5)
+    c.drawRightString(
+        w - 22 * mm,
+        box_y - 10 * mm,
+        heb_text("הוראות הדבקה: חפפו את פסי ההדבקה (15 מ\"מ) והתאימו את הצלבים (+) בין הדפים.", font_name),
+    )
     c.showPage()
 
 
-def draw_stitch_guide_header(
+def draw_header_and_overlap(
     c: canvas.Canvas,
     page_num: int,
     total_pages: int,
@@ -264,37 +394,43 @@ def draw_stitch_guide_header(
     cols: int,
     part_key: str,
     font_name: str,
+    work_x: float,
+    work_y: float,
+    work_w: float,
+    work_h: float,
+    overlap_pt: float,
 ) -> None:
     w, h = A4
     part_he = HEBREW_PART_LABELS.get(part_key, part_key)
 
     up_txt = f"R{row_idx - 1}-C{col_idx}" if row_idx > 1 else "קצה עליון"
     dn_txt = f"R{row_idx + 1}-C{col_idx}" if row_idx < rows else "קצה תחתון"
-    right_txt = f"R{row_idx}-C{col_idx - 1}" if col_idx > 1 else "שול ימין"
-    left_txt = f"R{row_idx}-C{col_idx + 1}" if col_idx < cols else "שול שמאל"
+    rt_txt = f"R{row_idx}-C{col_idx - 1}" if col_idx > 1 else "שול ימין"
+    lt_txt = f"R{row_idx}-C{col_idx + 1}" if col_idx < cols else "שול שמאל"
 
     c.saveState()
     c.setStrokeColor(HexColor("#334155"))
     c.setFillColor(HexColor("#F8FAFC"))
-    c.rect(12 * mm, h - 32 * mm, w - 24 * mm, 24 * mm, fill=1, stroke=1)
+    c.rect(12 * mm, h - 30 * mm, w - 24 * mm, 22 * mm, fill=1, stroke=1)
 
     c.setFillColor(black)
     c.setFont(font_name, 10)
     c.drawRightString(
         w - 34 * mm,
-        h - 18 * mm,
-        heb_text(f"דף {page_num}/{total_pages} | משבצת R{row_idx}-C{col_idx} | חלק: {part_he}", font_name),
+        h - 17 * mm,
+        heb_text(f"דף {page_num}/{total_pages} | {part_he} | משבצת R{row_idx}-C{col_idx}", font_name),
     )
-    c.setFont(font_name, 8.5)
+    c.setFont(font_name, 8.2)
     c.drawRightString(
         w - 34 * mm,
         h - 24 * mm,
-        heb_text(f"למעלה: {up_txt} | למטה: {dn_txt} | ימין: {right_txt} | שמאל: {left_txt}", font_name),
+        heb_text(f"למעלה: {up_txt} | למטה: {dn_txt} | ימין: {rt_txt} | שמאל: {lt_txt}", font_name),
     )
 
+    # מפת רשת קטנה
     map_x = 16 * mm
-    map_y = h - 29 * mm
-    cell = 7 * mm
+    map_y = h - 27.5 * mm
+    cell = 6.5 * mm
     for rr in range(rows):
         for cc in range(cols):
             rx = map_x + cc * cell
@@ -303,98 +439,66 @@ def draw_stitch_guide_header(
             c.setFillColor(HexColor("#2563EB") if is_cur else HexColor("#E2E8F0"))
             c.rect(rx, ry, cell - 1 * mm, cell - 1 * mm, fill=1, stroke=1)
 
+    # פס חפיפה מקווקו (15 מ"מ)
+    c.setDash(3, 3)
+    c.setStrokeColor(HexColor("#94A3B8"))
+    c.setLineWidth(0.7)
+    c.rect(work_x, work_y, work_w, work_h, stroke=1, fill=0)
+    c.setDash()
+
+    # צלבי הדבקה בפינות
     c.setStrokeColor(black)
+    c.setLineWidth(0.9)
     for x, y in [
-        (16 * mm, h - 38 * mm),
-        (w - 16 * mm, h - 38 * mm),
-        (16 * mm, 16 * mm),
-        (w - 16 * mm, 16 * mm),
+        (work_x + overlap_pt * 0.4, work_y + work_h - overlap_pt * 0.4),
+        (work_x + work_w - overlap_pt * 0.4, work_y + work_h - overlap_pt * 0.4),
+        (work_x + overlap_pt * 0.4, work_y + overlap_pt * 0.4),
+        (work_x + work_w - overlap_pt * 0.4, work_y + overlap_pt * 0.4),
     ]:
         c.line(x - 3 * mm, y, x + 3 * mm, y)
         c.line(x, y - 3 * mm, x, y + 3 * mm)
     c.restoreState()
 
 
-def compute_tile_bounds(
-    outline_cm: list[tuple[float, float]],
-    work_w: float,
-    work_h: float,
-    rows: int,
-    cols: int,
-    scale_pt_per_cm: float,
-    sa_cm: float,
-) -> tuple[float, float, float, float, float, float]:
-    min_x = min(p[0] for p in outline_cm)
-    max_x = max(p[0] for p in outline_cm)
-    min_y = min(p[1] for p in outline_cm)
-    max_y = max(p[1] for p in outline_cm)
-
-    pad_cm = max(sa_cm, 1.5) + 1.0
-    total_w_pt = (max_x - min_x + 2 * pad_cm) * scale_pt_per_cm
-    total_h_pt = (max_y - min_y + 2 * pad_cm) * scale_pt_per_cm
-
-    overlap_pt = 10 * mm
-    step_x = max(work_w - overlap_pt, work_w * 0.75)
-    step_y = max(work_h - overlap_pt, work_h * 0.75)
-
-    origin_x = (work_w * cols - total_w_pt) / 2.0 if total_w_pt < work_w * cols else 0.0
-    origin_y = (work_h * rows - total_h_pt) / 2.0 if total_h_pt < work_h * rows else 0.0
-    return min_x, min_y, pad_cm, origin_x, origin_y, (step_x, step_y)
-
-
-def tile_intersects_geometry(
-    geom: dict,
-    work_x: float,
-    work_y: float,
-    work_w: float,
-    work_h: float,
-    row_idx: int,
-    col_idx: int,
-    scale_pt_per_cm: float,
-    sa_cm: float,
-    grid_meta: tuple[float, float, float, float, float, tuple[float, float]],
-) -> bool:
-    outline = geom["outline"]
-    min_x, min_y, pad_cm, origin_x, origin_y, (step_x, step_y) = grid_meta
-    tile_ox = work_x + origin_x - (col_idx - 1) * step_x
-    tile_oy = work_y + origin_y - (row_idx - 1) * step_y
-
-    xs = [tile_ox + (x - min_x + pad_cm) * scale_pt_per_cm for x, _ in outline]
-    ys = [tile_oy + (y - min_y + pad_cm) * scale_pt_per_cm for _, y in outline]
-    pad_sa = (sa_cm + 0.5) * scale_pt_per_cm
-    return (
-        max(xs) + pad_sa >= work_x
-        and min(xs) - pad_sa <= work_x + work_w
-        and max(ys) + pad_sa >= work_y
-        and min(ys) - pad_sa <= work_y + work_h
-    )
-
-
-def draw_panel_tile(
+def draw_blueprint_tile(
     c: canvas.Canvas,
     geom: dict,
     work_x: float,
     work_y: float,
     work_w: float,
     work_h: float,
+    overlap_pt: float,
     row_idx: int,
     col_idx: int,
+    rows: int,
+    cols: int,
     scale_pt_per_cm: float,
     sa_cm: float,
     font_name: str,
-    grid_meta: tuple[float, float, float, float, float, tuple[float, float]],
 ) -> None:
     outline = geom["outline"]
     darts = geom.get("darts") or []
-    min_x, min_y, pad_cm, origin_x, origin_y, (step_x, step_y) = grid_meta
+    notches = geom.get("notches") or []
+    fold_edge = geom.get("fold_edge")
+    grain_axis = geom.get("grain_axis", "vertical")
+
+    min_x = min(p[0] for p in outline)
+    max_x = max(p[0] for p in outline)
+    min_y = min(p[1] for p in outline)
+    max_y = max(p[1] for p in outline)
+
+    pad_cm = max(sa_cm, 1.5) + 1.5
+    total_w_pt = (max_x - min_x + 2 * pad_cm) * scale_pt_per_cm
+    total_h_pt = (max_y - min_y + 2 * pad_cm) * scale_pt_per_cm
+
+    step_x = max(work_w - overlap_pt, 1.0)
+    step_y = max(work_h - overlap_pt, 1.0)
+
+    origin_x = (work_w * cols - total_w_pt) / 2.0 if cols > 1 else (work_w - total_w_pt) / 2.0
+    origin_y = (work_h * rows - total_h_pt) / 2.0 if rows > 1 else (work_h - total_h_pt) / 2.0
 
     tile_ox = work_x + origin_x - (col_idx - 1) * step_x
-    tile_oy = work_y + origin_y - (row_idx - 1) * step_y
-
-    c.saveState()
-    clip = c.beginPath()
-    clip.rect(work_x, work_y, work_w, work_h)
-    c.clipPath(clip, stroke=0)
+    tile_oy = work_y + origin_y - (rows - row_idx) * step_y
 
     def to_pt(x_cm: float, y_cm: float) -> tuple[float, float]:
         return (
@@ -402,17 +506,19 @@ def draw_panel_tile(
             tile_oy + (y_cm - min_y + pad_cm) * scale_pt_per_cm,
         )
 
+    c.saveState()
+    # קו תפירה רציף
     path = c.beginPath()
     x0, y0 = to_pt(*outline[0])
     path.moveTo(x0, y0)
     for pt in outline[1:]:
         px, py = to_pt(*pt)
         path.lineTo(px, py)
-    path.close()
     c.setStrokeColor(HexColor("#0F172A"))
     c.setLineWidth(1.8)
     c.drawPath(path, stroke=1, fill=0)
 
+    # קו תוספת תפר (SA) כחול מקווקו
     if sa_cm > 0:
         cx = sum(p[0] for p in outline) / len(outline)
         cy = sum(p[1] for p in outline) / len(outline)
@@ -425,13 +531,13 @@ def draw_panel_tile(
                 sa_path.moveTo(px, py)
             else:
                 sa_path.lineTo(px, py)
-        sa_path.close()
         c.setDash(5, 3)
         c.setStrokeColor(HexColor("#2563EB"))
         c.setLineWidth(1.0)
         c.drawPath(sa_path, stroke=1, fill=0)
         c.setDash()
 
+    # פנסים (אדום מקווקו)
     for dart in darts:
         if len(dart) >= 3:
             dpath = c.beginPath()
@@ -441,24 +547,38 @@ def draw_panel_tile(
                 px, py = to_pt(*pt)
                 dpath.lineTo(px, py)
             dpath.close()
-            c.setDash(2, 2)
+            c.setDash(3, 2)
             c.setStrokeColor(HexColor("#DC2626"))
-            c.setLineWidth(1.1)
+            c.setLineWidth(1.2)
             c.drawPath(dpath, stroke=1, fill=0)
             c.setDash()
 
-    max_x = max(p[0] for p in outline)
-    max_y = max(p[1] for p in outline)
+    # סימני התאמה (notches)
+    c.setStrokeColor(HexColor("#0F172A"))
+    c.setLineWidth(1.2)
+    for (nx, ny), (dx, dy) in notches:
+        p1 = to_pt(nx, ny)
+        p2 = to_pt(nx + dx, ny + dy)
+        c.line(p1[0], p1[1], p2[0], p2[1])
+
+    # כיוון חוט (מרכזי בתוך החלק)
     gcx, gcy = to_pt((min_x + max_x) / 2.0, (min_y + max_y) / 2.0)
-    arrow_len = min((max_y - min_y) * scale_pt_per_cm * 0.30, 55)
-    if arrow_len > 16:
-        c.setStrokeColor(HexColor("#475569"))
-        c.setLineWidth(1.1)
-        c.line(gcx, gcy - arrow_len / 2, gcx, gcy + arrow_len / 2)
-        c.line(gcx - 4, gcy + arrow_len / 2 - 7, gcx, gcy + arrow_len / 2)
-        c.line(gcx + 4, gcy + arrow_len / 2 - 7, gcx, gcy + arrow_len / 2)
+    c.setStrokeColor(HexColor("#475569"))
+    c.setLineWidth(1.1)
+    if grain_axis == "horizontal":
+        half_len = min((max_x - min_x) * scale_pt_per_cm * 0.25, 45)
+        c.line(gcx - half_len, gcy, gcx + half_len, gcy)
         c.setFont(font_name, 8)
-        c.drawRightString(gcx + 28, gcy - arrow_len / 2 - 12, heb_text("כיוון חוט", font_name))
+        c.drawCentredString(gcx, gcy + 6, heb_text("כיוון חוט", font_name))
+    else:
+        half_len = min((max_y - min_y) * scale_pt_per_cm * 0.22, 42)
+        c.line(gcx, gcy - half_len, gcx, gcy + half_len)
+        c.setFont(font_name, 8)
+        c.drawCentredString(gcx, gcy + half_len + 5, heb_text("כיוון חוט", font_name))
+
+    if fold_edge:
+        c.setFont(font_name, 8.5)
+        c.drawCentredString(gcx, gcy - 14, heb_text(fold_edge, font_name))
 
     c.restoreState()
 
@@ -472,56 +592,68 @@ def main() -> None:
     c_cfg = data.get("construction", {})
     sa_cm = float(c_cfg.get("seam_allowance_cm", 1.5))
 
-    parts = list(dict.fromkeys([*(data.get("blocks") or []), *(data.get("extras") or [])]))
+    raw_parts = list(dict.fromkeys([*(data.get("blocks") or []), *(data.get("extras") or [])]))
+    parts = []
+    for p in raw_parts:
+        if p == "fitted_blazer":
+            parts.extend(["bomber_front", "bomber_back"])
+        else:
+            parts.append(p)
     if not parts:
-        parts = ["fitted_blazer", "sleeve", "front_facing"]
+        parts = ["bomber_front", "bomber_back", "sleeve", "bomber_collar", "front_facing"]
 
-    rows, cols = 2, 2
     w, h = A4
-    work_x = 18 * mm
-    work_y = 18 * mm
-    work_w = w - 36 * mm
-    work_h = h - 58 * mm
+    overlap_pt = 15 * mm
+    work_x = 16 * mm
+    work_y = 16 * mm
+    work_w = w - 32 * mm
+    work_h = h - 52 * mm
 
     prepared = []
     for part_key in parts:
-        geom = build_panel_geometry_cm(part_key, m, c_cfg)
+        geom = build_part_blueprint(part_key, m, c_cfg)
         outline = geom["outline"]
         min_x = min(p[0] for p in outline)
         max_x = max(p[0] for p in outline)
         min_y = min(p[1] for p in outline)
         max_y = max(p[1] for p in outline)
-        pad_cm = max(sa_cm, 1.5) + 1.0
+
+        pad_cm = max(sa_cm, 1.5) + 1.5
         span_w_cm = max(max_x - min_x + 2 * pad_cm, 1.0)
         span_h_cm = max(max_y - min_y + 2 * pad_cm, 1.0)
 
-        scale_w = (work_w * cols * 0.92) / span_w_cm
-        scale_h = (work_h * rows * 0.92) / span_h_cm
-        scale_pt_per_cm = min(scale_w, scale_h, PT_PER_CM * 0.65)
-        grid_meta = compute_tile_bounds(outline, work_w, work_h, rows, cols, scale_pt_per_cm, sa_cm)
+        # קנה מידה קרוב ככל האפשר ל-1:1 לפי גודל החלק
+        scale_1to1 = PT_PER_CM * 0.72
+        if span_w_cm * scale_1to1 <= work_w and span_h_cm * scale_1to1 <= work_h:
+            rows, cols = 1, 1
+            scale_pt_per_cm = scale_1to1
+        else:
+            rows, cols = 2, 2
+            scale_w = (work_w * cols - overlap_pt) / span_w_cm
+            scale_h = (work_h * rows - overlap_pt) / span_h_cm
+            scale_pt_per_cm = min(scale_w, scale_h, scale_1to1)
 
-        active_tiles = [
-            (r, col)
-            for r in range(1, rows + 1)
-            for col in range(1, cols + 1)
-            if tile_intersects_geometry(geom, work_x, work_y, work_w, work_h, r, col, scale_pt_per_cm, sa_cm, grid_meta)
-        ]
-        if not active_tiles:
-            active_tiles = [(1, 1)]
-        prepared.append((part_key, geom, scale_pt_per_cm, grid_meta, active_tiles))
+        prepared.append((part_key, geom, rows, cols, scale_pt_per_cm))
 
-    total_pages = 1 + sum(len(x[4]) for x in prepared) + 1
+    total_pages = 1 + sum(r * col for _, _, r, col, _ in prepared) + 1
 
     c = canvas.Canvas(str(OUTPUT_PDF), pagesize=A4)
     draw_calibration_page(c, data, font_name, total_pages)
 
     page_num = 2
-    for part_key, geom, scale_pt_per_cm, grid_meta, active_tiles in prepared:
-        for r, col in active_tiles:
-            draw_stitch_guide_header(c, page_num, total_pages, r, col, rows, cols, part_key, font_name)
-            draw_panel_tile(c, geom, work_x, work_y, work_w, work_h, r, col, scale_pt_per_cm, sa_cm, font_name, grid_meta)
-            c.showPage()
-            page_num += 1
+    for part_key, geom, rows, cols, scale_pt_per_cm in prepared:
+        for r in range(1, rows + 1):
+            for col in range(1, cols + 1):
+                draw_header_and_overlap(
+                    c, page_num, total_pages, r, col, rows, cols, part_key, font_name,
+                    work_x, work_y, work_w, work_h, overlap_pt,
+                )
+                draw_blueprint_tile(
+                    c, geom, work_x, work_y, work_w, work_h, overlap_pt, r, col, rows, cols,
+                    scale_pt_per_cm, sa_cm, font_name,
+                )
+                c.showPage()
+                page_num += 1
 
     c.setFont(font_name, 13)
     c.drawRightString(w - 20 * mm, h - 25 * mm, heb_text("מפרט גזרה וחלקים", font_name))
