@@ -48,6 +48,14 @@ def _num(d: dict, keys: list[str], default: float = 0.0) -> float:
     return default
 
 
+def _normalize_panels(res) -> list[dict]:
+    if isinstance(res, list):
+        return res
+    if isinstance(res, dict):
+        return [res]
+    return []
+
+
 def build_panels(cfg: dict) -> list[dict]:
     garment_type = str(cfg.get("garment_type", "custom")).lower()
     m = cfg.get("measurements", {})
@@ -62,17 +70,51 @@ def build_panels(cfg: dict) -> list[dict]:
 
     if block_garments is not None:
         if "blazer" in garment_type or "jacket" in garment_type:
-            fn = getattr(block_garments, "build_fitted_blazer_panel", None)
+            fn = getattr(block_garments, "build_fitted_blazer_panels", None) or getattr(
+                block_garments, "build_fitted_blazer_panel", None
+            )
             if callable(fn):
-                return [fn(bust_cm=bust or waist, waist_cm=waist, hip_cm=hip or waist, length_cm=length, seam_allowance_cm=sa, panel_count=panel_count, ease_cm=_num(m, ["ease_cm"], 4.0))]
+                return _normalize_panels(
+                    fn(
+                        bust_cm=bust or waist,
+                        waist_cm=waist,
+                        hip_cm=hip or waist,
+                        length_cm=length,
+                        seam_allowance_cm=sa,
+                        panel_count=panel_count,
+                        ease_cm=_num(m, ["ease_cm"], 4.0),
+                    )
+                )
         if "corset" in garment_type or "bustier" in garment_type:
-            fn = getattr(block_garments, "build_corset_panel", None)
+            fn = getattr(block_garments, "build_corset_panels", None) or getattr(
+                block_garments, "build_corset_panel", None
+            )
             if callable(fn):
-                return [fn(waist_cm=waist, hip_cm=hip or waist, length_cm=length, seam_allowance_cm=sa, panel_count=panel_count, bust_cm=bust or waist)]
+                return _normalize_panels(
+                    fn(
+                        waist_cm=waist,
+                        hip_cm=hip or waist,
+                        length_cm=length,
+                        seam_allowance_cm=sa,
+                        panel_count=panel_count,
+                        bust_cm=bust or waist,
+                    )
+                )
         if "balloon" in garment_type or "puff" in garment_type:
-            fn = getattr(block_garments, "build_balloon_skirt_panel", None)
+            fn = getattr(block_garments, "build_balloon_skirt_panels", None) or getattr(
+                block_garments, "build_balloon_skirt_panel", None
+            )
             if callable(fn):
-                return [fn(waist_cm=waist, hip_cm=hip or waist, length_cm=length, seam_allowance_cm=sa, panel_count=panel_count, puff_factor=_num(m, ["puff_factor"], 1.35))]
+                return _normalize_panels(
+                    fn(
+                        waist_cm=waist,
+                        hip_cm=hip or waist,
+                        length_cm=length,
+                        seam_allowance_cm=sa,
+                        panel_count=panel_count,
+                        puff_factor=_num(m, ["puff_factor"], 1.35),
+                    )
+                )
 
     fn = getattr(block_skirt, "build_circle_skirt_panel", None) if block_skirt else None
     if callable(fn):
@@ -90,7 +132,7 @@ def build_panels(cfg: dict) -> list[dict]:
             if k in sig.parameters:
                 kwargs[k] = v
         panel = fn(**kwargs) if kwargs else fn()
-        return [panel] if isinstance(panel, dict) else panel
+        return _normalize_panels(panel)
 
     return [{"panel_id": "P1", "name": cfg.get("title", "Custom Panel"), "geometry": {}}]
 
