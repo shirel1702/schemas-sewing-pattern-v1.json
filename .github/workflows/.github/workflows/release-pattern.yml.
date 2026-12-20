@@ -5,11 +5,6 @@ on:
   push:
     branches:
       - main
-    paths:
-      - "src/export_pdf_v3.py"
-      - "config/measurements.json"
-      - "output/pattern.json"
-      - "requirements.txt"
 
 permissions:
   contents: write
@@ -44,15 +39,18 @@ jobs:
           ls -lh output/pattern_A4.pdf output/pattern_master.svg
           test -f output/pattern.json || echo '{"title":"בומבר מזמש שוקולד"}' > output/pattern.json
 
-      - name: Publish to latest-pattern release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest-pattern
-          name: Latest Pattern PDF
-          body: Auto-built print-ready sewing pattern.
-          draft: false
-          prerelease: false
-          files: |
-            output/pattern.json
-            output/pattern_A4.pdf
-            output/pattern_master.svg
+      - name: Ensure latest-pattern release exists and upload assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          if ! gh release view latest-pattern >/dev/null 2>&1; then
+            gh release create latest-pattern \
+              --title "Latest Pattern PDF" \
+              --notes "Auto-built print-ready sewing pattern."
+          fi
+          gh release upload latest-pattern \
+            output/pattern.json \
+            output/pattern_A4.pdf \
+            output/pattern_master.svg \
+            --clobber
