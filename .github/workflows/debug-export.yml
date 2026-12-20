@@ -1,0 +1,41 @@
+name: Debug Export Pattern
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install --upgrade pip && pip install reportlab shapely
+
+      - name: Run export script and inspect output
+        run: |
+          set -e
+          python src/export_pdf_v3.py
+          echo "--- PWD ---"
+          pwd
+          echo "--- ROOT ---"
+          ls -la
+          echo "--- OUTPUT ---"
+          ls -la output || true
+
+      - name: Upload output folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-output
+          path: output/
+          if-no-files-found: warn
