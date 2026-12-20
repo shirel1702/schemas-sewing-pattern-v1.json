@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pattern Studio — GitHub Dispatch</title>
+  <style>
+    :root { --bg:#0f1115; --card:#171a21; --line:#2a303c; --text:#eef1f6; --muted:#9aa4b2; --acc:#4f8cff; --ok:#22c55e; --err:#ef4444; }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body { margin:0; background:var(--bg); color:var(--text); padding:18px; }
+    .wrap { max-width:680px; margin:0 auto; display:grid; gap:14px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; display:grid; gap:12px; }
+    h1 { margin:0; font-size:20px; }
+    p { margin:0; color:var(--muted); font-size:13px; line-height:1.5; }
+    label { display:grid; gap:6px; font-size:13px; color:var(--muted); }
+    input, select, textarea {
+      width:100%; padding:11px 12px; border-radius:10px; border:1px solid var(--line);
+      background:#0f1218; color:var(--text); font-size:15px;
+    }
+    .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+    button {
+      padding:12px 14px; border:0; border-radius:11px; font-size:15px; font-weight:600;
+      cursor:pointer; background:var(--acc); color:#fff;
+    }
+    button.sec { background:#242a36; color:var(--text); border:1px solid var(--line); }
+    .row { display:flex; gap:10px; flex-wrap:wrap; }
+    .status { font-size:13px; padding:10px 12px; border-radius:10px; background:#101319; border:1px solid var(--line); white-space:pre-wrap; }
+    .ok { border-color:var(--ok); color:#86efac; }
+    .err { border-color:var(--err); color:#fca5a5; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>סטודיו גזרות — שליחה ל-GitHub</h1>
+      <p>מעדכן את <code>config/measurements.json</code> ומפעיל את <code>build-pattern.yml</code>. ה-Token נשמר מקומית בדפדפן שלך בלבד (הרשאות <code>contents: write</code> + <code>actions: write</code>).</p>
+      <div class="grid2">
+        <label>Owner <input id="owner" value="shirel1702" /></label>
+        <label>Repo <input id="repo" value="schemas-sewing-pattern-v1.json" /></label>
+      </div>
+      <div class="grid2">
+        <label>Branch <input id="branch" value="main" /></label>
+        <label>Workflow File <input id="workflow" value="build-pattern.yml" /></label>
+      </div>
+      <label>GitHub Fine-Grained Token
+        <input id="token" type="password" placeholder="github_pat_..." autocomplete="off" />
+      </label>
+      <div class="row">
+        <button class="sec" type="button" id="saveToken">שמור הגדרות מקומית</button>
+        <button class="sec" type="button" id="clearToken">נקה Token</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <label>כותרת הגזרה <input id="title" value="Custom Fitted Blazer" /></label>
+      <div class="grid2">
+        <label>סוג גזרה
+          <select id="garment_type">
+            <option value="fitted_blazer">fitted_blazer (בלייזר צמוד במותן)</option>
+            <option value="balloon_skirt">balloon_skirt (חצאית בלון)</option>
+            <option value="corset_panel">corset_panel (מחוך)</option>
+            <option value="circle_skirt">circle_skirt (חצאית פעמון)</option>
+          </select>
+        </label>
+        <label>מספר פאנלים <input id="panel_count" type="number" step="1" min="1" value="6" /></label>
+      </div>
+
+      <div class="grid3">
+        <label>חזה (ס"מ) <input id="bust_cm" type="number" step="0.5" value="75" /></label>
+        <label>מותן (ס"מ) <input id="waist_cm" type="number" step="0.5" value="70" /></label>
+        <label>ירכיים (ס"מ) <input id="hip_cm" type="number" step="0.5" value="90" /></label>
+      </div>
+
+      <div class="grid3">
+        <label>אורך (ס"מ) <input id="length_cm" type="number" step="0.5" value="60" /></label>
+        <label>Ease (ס"מ) <input id="ease_cm" type="number" step="0.5" value="4" /></label>
+        <label>תוספת תפר (ס"מ) <input id="sa_cm" type="number" step="0.1" value="1.5" /></label>
+      </div>
+
+      <div class="grid2">
+        <label>מקדם ניפוח בלון <input id="puff_factor" type="number" step="0.05" value="1.35" /></label>
+        <label>בטנה
+          <select id="has_lining">
+            <option value="true" selected>כן</option>
+            <option value="false">לא</option>
+          </select>
+        </label>
+      </div>
+
+      <label>תיאור חופשי (אופציונלי — ל-workflow_dispatch)
+        <textarea id="prompt" rows="2" placeholder="למשל: בלייזר מחויט עם מותן מודגשת וכתפיות"></textarea>
+      </label>
+
+      <label>תמונת השראה (תצוגה מקדימה מקומית)
+        <input id="imageFile" type="file" accept="image/*" />
+      </label>
+      <img id="preview" alt="" style="display:none; max-height:180px; border-radius:10px; object-fit:contain; background:#0f1218;" />
+
+      <button type="button" id="submitBtn">עדכן קונפיג והפעל בניית PDF</button>
+      <div id="status" class="status">מוכן.</div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const STORAGE_KEY = "pattern_studio_gh_v1";
+
+    function loadSaved() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+        if (raw.owner) $("owner").value = raw.owner;
+        if (raw.repo) $("repo").value = raw.repo;
+        if (raw.branch) $("branch").value = raw.branch;
+        if (raw.workflow) $("workflow").value = raw.workflow;
+        if (raw.token) $("token").value = raw.token;
+      } catch (_) {}
+    }
+
+    function saveSettings() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        owner: $("owner").value.trim(),
+        repo: $("repo").value.trim(),
+        branch: $("branch").value.trim(),
+        workflow: $("workflow").value.trim(),
+        token: $("token").value.trim()
+      }));
+      setStatus("ההגדרות נשמרו מקומית בדפדפן.", "ok");
+    }
+
+    function setStatus(msg, cls = "") {
+      const el = $("status");
+      el.className = "status " + cls;
+      el.textContent = msg;
+    }
+
+    function toBase64Utf8(str) {
+      const bytes = new TextEncoder().encode(str);
+      let bin = "";
+      bytes.forEach((b) => (bin += String.fromCharCode(b)));
+      return btoa(bin);
+    }
+
+    $("saveToken").onclick = saveSettings;
+    $("clearToken").onclick = () => {
+      localStorage.removeItem(STORAGE_KEY);
+      $("token").value = "";
+      setStatus("ה-Token נמחק.", "ok");
+    };
+
+    $("imageFile").onchange = (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        $("preview").src = reader.result;
+        $("preview").style.display = "block";
+      };
+      reader.readAsDataURL(file);
+    };
+
+    $("submitBtn").onclick = async () => {
+      const owner = $("owner").value.trim();
+      const repo = $("repo").value.trim();
+      const branch = $("branch").value.trim() || "main";
+      const workflow = $("workflow").value.trim() || "build-pattern.yml";
+      const token = $("token").value.trim();
+
+      if (!owner || !repo || !token) {
+        setStatus("חסרים Owner, Repo או GitHub Token.", "err");
+        return;
+      }
+
+      const configObj = {
+        title: $("title").value.trim() || "Custom Garment",
+        garment_type: $("garment_type").value,
+        measurements: {
+          bust_cm: Number($("bust_cm").value),
+          waist_cm: Number($("waist_cm").value),
+          hip_cm: Number($("hip_cm").value),
+          skirt_length_cm: Number($("length_cm").value),
+          ease_cm: Number($("ease_cm").value),
+          puff_factor: Number($("puff_factor").value)
+        },
+        construction: {
+          seam_allowance_cm: Number($("sa_cm").value),
+          panel_count: parseInt($("panel_count").value, 10) || 4,
+          has_lining: $("has_lining").value === "true"
+        }
+      };
+
+      const headers = {
+        "Authorization": `Bearer ${token}`,
+        "Accept": "application/vnd.github+json",
+        "Content-Type": "application/json"
+      };
+
+      try {
+        setStatus("בודק SHA של config/measurements.json...");
+        const filePath = "config/measurements.json";
+        const getUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${filePath}?ref=${encodeURIComponent(branch)}`;
+        const getRes = await fetch(getUrl, { headers });
+        if (!getRes.ok) throw new Error(`קריאת קובץ נכשלה (${getRes.status})`);
+        const fileData = await getRes.json();
+
+        setStatus("מעדכן config/measurements.json ב-GitHub...");
+        const putRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${filePath}`, {
+          method: "PUT",
+          headers,
+          body: JSON.stringify({
+            message: `Update config via Pattern Studio (${configObj.garment_type})`,
+            content: toBase64Utf8(JSON.stringify(configObj, null, 2) + "\n"),
+            sha: fileData.sha,
+            branch
+          })
+        });
+        if (!putRes.ok) throw new Error(`עדכון הקובץ נכשל (${putRes.status})`);
+
+        const promptText = $("prompt").value.trim();
+        if (promptText) {
+          setStatus("שולח workflow_dispatch עם התיאור...");
+          const dispRes = await fetch(
+            `https://api.github.com/repos/${owner}/${repo}/actions/workflows/${workflow}/dispatches`,
+            {
+              method: "POST",
+              headers,
+              body: JSON.stringify({ ref: branch, inputs: { garment_prompt: promptText } })
+            }
+          );
+          if (!dispRes.ok && dispRes.status !== 204) {
+            throw new Error(`הפעלת workflow נכשלה (${dispRes.status})`);
+          }
+        }
+
+        setStatus(
+          `נשלח בהצלחה! ה-Actions בונה עכשיו את ה-PDF.\nקישור ל-Releases: https://github.com/${owner}/${repo}/releases/tag/latest-pattern`,
+          "ok"
+        );
+      } catch (err) {
+        setStatus("שגיאה: " + err.message, "err");
+      }
+    };
+
+    loadSaved();
+  </script>
+</body>
+</html>
