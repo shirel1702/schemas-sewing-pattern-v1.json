@@ -248,7 +248,6 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         )
         outline.extend([(0.0, 0.0), (0.0, h - neck_drop)])
 
-        # מתפר מותן אמיתי (יורד עד המכפלת 0.0) מופעל רק אם הוגדר במפורש ב-JSON
         dart_lines = []
         dart_apex = None
         if bool(c.get("has_waist_dart", False)):
@@ -407,7 +406,7 @@ def compute_sa_polylines(
     poly = Polygon(outline)
     if not poly.is_valid:
         poly = poly.buffer(0)
-    outer = poly.buffer(sa_cm, join_style=2, mitre_limit=2.0, resolution=16)
+    outer = poly.buffer(sa_cm, join_style=2, mitre_limit=1.6, resolution=16)
     if outer.is_empty:
         return []
 
@@ -573,11 +572,11 @@ def draw_header_and_overlap(
     c.rect(12 * mm, h - 32 * mm, w - 24 * mm, 24 * mm, fill=1, stroke=1)
     c.setFillColor(black)
     c.setFont(font_name, 9.8)
-    c.drawRightString(
-        w - 34 * mm,
-        h - 16.5 * mm,
-        heb_text(f"דף {page_num}/{total_pages} | {part_he} | R{row_idx}-C{col_idx}", font_name),
+    header_lbl = heb_text(
+        f"דף {page_num}/{total_pages} | {part_he} | R{row_idx}-C{col_idx}", font_name
     )
+    header_lbl = re.sub(r"C(\d+)-R(\d+)", r"R\2-C\1", header_lbl)
+    c.drawRightString(w - 34 * mm, h - 16.5 * mm, header_lbl)
     c.setFont(font_name, 8.0)
     c.drawRightString(
         w - 34 * mm,
@@ -735,7 +734,6 @@ def draw_blueprint_tile(
                 c.drawString(p_a[0] + 6.0, mid_y, heb_text("כפל בד", font_name))
         c.restoreState()
 
-    # מתפר מותן אמיתי (אם מופעל)
     dart_lines = geom.get("dart_lines") or []
     if len(dart_lines) >= 2:
         c.saveState()
@@ -802,10 +800,10 @@ def draw_blueprint_tile(
 
     grain_x_cm = geom.get("grain_x", (min_x + max_x) * 0.5)
     g_x = to_pt(grain_x_cm, 0.0)[0]
-    g_y1 = to_pt(0.0, min_y + (max_y - min_y) * 0.42)[1]
-    g_y2 = to_pt(0.0, min_y + (max_y - min_y) * 0.68)[1]
-    if g_y2 - g_y1 > 28 and _in_work_area(
-        g_x, (g_y1 + g_y2) * 0.5, work_x, work_y, work_w, work_h, 14
+    g_y1 = to_pt(0.0, min_y + (max_y - min_y) * 0.38)[1]
+    g_y2 = to_pt(0.0, min_y + (max_y - min_y) * 0.62)[1]
+    if g_y2 - g_y1 > 24 and _in_work_area(
+        g_x, (g_y1 + g_y2) * 0.5, work_x, work_y, work_w, work_h, 22
     ):
         c.saveState()
         c.setStrokeColor(HexColor("#475569"))
