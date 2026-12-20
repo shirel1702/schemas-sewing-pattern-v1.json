@@ -1,0 +1,58 @@
+name: Release Pattern PDF & SVG
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/export_pdf_v3.py"
+      - "config/measurements.json"
+      - "output/pattern.json"
+      - "requirements.txt"
+
+permissions:
+  contents: write
+
+jobs:
+  release-pattern:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+          else
+            pip install reportlab shapely
+          fi
+
+      - name: Generate pattern files
+        run: |
+          set -e
+          mkdir -p output
+          python -u src/export_pdf_v3.py
+          ls -lh output/pattern_A4.pdf output/pattern_master.svg
+          test -f output/pattern.json || echo '{"title":"בומבר מזמש שוקולד"}' > output/pattern.json
+
+      - name: Publish to latest-pattern release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-pattern
+          name: Latest Pattern PDF
+          body: Auto-built print-ready sewing pattern.
+          draft: false
+          prerelease: false
+          files: |
+            output/pattern.json
+            output/pattern_A4.pdf
+            output/pattern_master.svg
