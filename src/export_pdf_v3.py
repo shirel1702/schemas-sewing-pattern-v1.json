@@ -34,6 +34,79 @@ def _default_skirt_steps(data: dict) -> list[dict]:
     ]
 
 
+def _draw_panel_spec_page(c: canvas.Canvas, panel: dict, page_w: float, page_h: float) -> None:
+    margin = mm(16)
+    geom = panel.get("geometry", {})
+    sa_cm = panel.get("seam_allowance", {}).get("default_value", 1.5)
+    cuts = panel.get("cut_quantities", {})
+
+    c.setFont("Helvetica-Bold", 14)
+    c.drawString(margin, page_h - mm(22), f"Panel Spec: {panel.get('name', 'Panel')} ({panel.get('panel_id', 'P1')})")
+    c.setFont("Helvetica", 10)
+    c.drawString(margin, page_h - mm(31), f"Garment type: {panel.get('garment_type', 'custom')} | Seam allowance: {sa_cm} cm")
+
+    y = page_h - mm(44)
+    c.setFont("Helvetica-Bold", 11)
+    c.drawString(margin, y, "Cut Quantities")
+    y -= mm(6)
+    c.setFont("Helvetica", 10)
+    for k, v in cuts.items():
+        c.drawString(margin + mm(3), y, f"- {k}: {v}")
+        y -= mm(5)
+
+    y -= mm(4)
+    c.setFont("Helvetica-Bold", 11)
+    c.drawString(margin, y, "Computed Block Dimensions")
+    y -= mm(6)
+    c.setFont("Helvetica", 10)
+    for k, v in geom.items():
+        if k == "stitch_line_svg_path":
+            continue
+        c.drawString(margin + mm(3), y, f"- {k}: {v}")
+        y -= mm(5)
+
+    # מסגרת שרטוט מדויקת לקנה מידה / כיול פאנל
+    box_x = margin
+    box_y = margin + mm(22)
+    box_w = page_w - 2 * margin
+    box_h = max(y - box_y - mm(10), mm(80))
+
+    c.setStrokeColorRGB(0.25, 0.25, 0.25)
+    c.setLineWidth(1.0)
+    c.rect(box_x, box_y, box_w, box_h)
+
+    # Grainline + Notches
+    gl_x = box_x + box_w * 0.82
+    gl_y0 = box_y + mm(16)
+    gl_y1 = box_y + box_h - mm(16)
+    c.line(gl_x, gl_y0, gl_x, gl_y1)
+    c.line(gl_x - mm(2.5), gl_y1 - mm(5), gl_x, gl_y1)
+    c.line(gl_x + mm(2.5), gl_y1 - mm(5), gl_x, gl_y1)
+    c.setFont("Helvetica", 9)
+    c.drawString(gl_x - mm(18), (gl_y0 + gl_y1) / 2, "Grainline")
+
+    # סימון פאנל מרכזי בתוך המסגרת
+    seg_w = float(geom.get("waist_segment_cm", geom.get("bust_segment_cm", 15.0)))
+    panel_w_pt = min(max(mm(seg_w * 10.0) * 0.35, mm(40)), box_w * 0.6)
+    panel_h_pt = min(box_h * 0.72, mm(150))
+    px = box_x + mm(18)
+    py = box_y + (box_h - panel_h_pt) / 2
+
+    c.saveState()
+    c.setStrokeColorRGB(0.1, 0.2, 0.6)
+    c.setLineWidth(1.4)
+    c.rect(px, py, panel_w_pt, panel_h_pt)
+
+    sa_pt = mm(float(sa_cm) * 10.0) * 0.35
+    c.setDash(4, 3)
+    c.setStrokeColorRGB(0.8, 0.2, 0.2)
+    c.rect(px - sa_pt, py - sa_pt, panel_w_pt + 2 * sa_pt, panel_h_pt + 2 * sa_pt)
+    c.restoreState()
+
+    c.setFont("Helvetica", 9)
+    c.drawString(margin, margin + mm(8), "Blue: Stitch line | Red dashed: Cut line with SA | Verify 1:1 on A4 tiled sheets.")
+
+
 def _draw_arc_panel(c: canvas.Canvas, panel: dict, page_w: float, page_h: float) -> None:
     margin = mm(15)
     usable_w = page_w - 2 * margin
@@ -141,7 +214,7 @@ def export_pattern_pdf(
     c.drawString(
         mm(20),
         page_h - mm(41),
-        f"Bust: {m.get('bust_cm', '-')} | Waist: {m.get('waist_cm', '-')} | Hip: {m.get('hip_cm', '-')} | Length: {m.get('skirt_length_cm', '-')} cm | SA: {sa_val} cm",
+        f"Bust: {m.get('bust_cm', '-')} | Waist: {m.get('waist_cm', '-')} | Hip: {m.get('hip_cm', '-')} | Length: {m.get('skirt_length_cm', m.get('length_cm', '-'))} cm | SA: {sa_val} cm",
     )
     c.setLineWidth(1.5)
     c.rect(mm(20), page_h - mm(140), mm(100), mm(100))
@@ -149,15 +222,20 @@ def export_pattern_pdf(
     c.drawString(mm(22), page_h - mm(95), "10cm x 10cm")
     c.showPage()
 
-    # עמוד 2: תרשים גזרה
+    # עמוד 2+: תרשים גזרה מותאם לסוג הפאנל
     panels = data.get("panels", [])
     if not panels:
         panels = [{"panel_id": "P1", "name": "Panel 1", "geometry": {}}]
     for panel in panels:
-        _draw_arc_panel(c, panel, page_w, page_h)
+        g_type = str(panel.get("garment_type", data.get("garment_type", ""))).lower()
+        stitch_path = panel.get("geometry", {}).get("stitch_line_svg_path", "")
+        if "A " in stitch_path and ("corset" not in g_type and "blazer" not in g_type):
+            _draw_arc_panel(c, panel, page_w, page_h)
+        else:
+            _draw_panel_spec_page(c, panel, page_w, page_h)
         c.showPage()
 
-    # עמוד 3: מפת הדבקה A4
+    # מפת הדבקה A4
     grid = compute_a4_grid(width_mm=600.0, height_mm=600.0, overlap_mm=15.0, margin_mm=10.0)
     c.setFont("Helvetica-Bold", 14)
     c.drawString(mm(16), page_h - mm(22), "A4 Tiling Map (1.5 cm overlap)")
@@ -183,7 +261,7 @@ def export_pattern_pdf(
         c.drawString(x + mm(2), y + mm(4), f"{int(tile['x0_mm'])}-{int(tile['x1_mm'])}mm")
     c.showPage()
 
-    # עמוד 4: רשימת קניות + שלבי תפירה
+    # עמוד רשימת קניות + שלבי תפירה
     margin = mm(16)
     y = page_h - mm(22)
     c.setFont("Helvetica-Bold", 15)
