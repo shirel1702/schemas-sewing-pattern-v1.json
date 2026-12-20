@@ -1,5 +1,6 @@
 import inspect
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -14,6 +15,12 @@ try:
 except Exception as exc:
     print(f"Warning: block_garments import failed: {exc}")
     block_garments = None
+
+try:
+    from pattern_interpreter import interpret_request
+except Exception as exc:
+    print(f"Warning: pattern_interpreter import failed: {exc}")
+    interpret_request = None
 
 try:
     from shopping_and_steps import build_shopping_list, build_sewing_steps
@@ -36,6 +43,7 @@ def load_config(path: str = "config/measurements.json") -> dict:
     return {
         "title": loaded.get("title", "Custom Garment"),
         "garment_type": loaded.get("garment_type", "custom"),
+        "prompt": loaded.get("prompt", ""),
         "measurements": loaded.get("measurements", {}),
         "construction": loaded.get("construction", {}),
     }
@@ -56,20 +64,17 @@ def _normalize_panels(res) -> list[dict]:
     return []
 
 
-def build_panels(cfg: dict) -> list[dict]:
-    garment_type = str(cfg.get("garment_type", "custom")).lower()
-    m = cfg.get("measurements", {})
-    c = cfg.get("construction", {})
-
+def _build_block_panels(block_key: str, m: dict, c: dict, title: str) -> list[dict]:
     bust = _num(m, ["bust_cm", "chest_cm"], 0.0)
-    waist = _num(m, ["waist_cm"], 0.0) + _num(m, ["ease_cm"], 0.0)
+    ease = _num(m, ["ease_cm"], 0.0)
+    waist = _num(m, ["waist_cm"], 0.0) + ease
     hip = _num(m, ["hip_cm"], 0.0)
     length = _num(m, ["length_cm", "skirt_length_cm", "garment_length_cm"], 55.0)
     sa = _num(c, ["seam_allowance_cm"], 1.5)
     panel_count = max(int(_num(c, ["panel_count"], 4)), 1)
 
     if block_garments is not None:
-        if "blazer" in garment_type or "jacket" in garment_type:
+        if block_key in ("fitted_blazer", "bomber_jacket"):
             fn = getattr(block_garments, "build_fitted_blazer_panels", None) or getattr(
                 block_garments, "build_fitted_blazer_panel", None
             )
@@ -82,10 +87,10 @@ def build_panels(cfg: dict) -> list[dict]:
                         length_cm=length,
                         seam_allowance_cm=sa,
                         panel_count=panel_count,
-                        ease_cm=_num(m, ["ease_cm"], 4.0),
+                        ease_cm=ease if ease else 4.0,
                     )
                 )
-        if "corset" in garment_type or "bustier" in garment_type:
+        if block_key in ("corset_panel", "swimwear"):
             fn = getattr(block_garments, "build_corset_panels", None) or getattr(
                 block_garments, "build_corset_panel", None
             )
@@ -100,7 +105,7 @@ def build_panels(cfg: dict) -> list[dict]:
                         bust_cm=bust or waist,
                     )
                 )
-        if "balloon" in garment_type or "puff" in garment_type:
+        if block_key == "balloon_skirt":
             fn = getattr(block_garments, "build_balloon_skirt_panels", None) or getattr(
                 block_garments, "build_balloon_skirt_panel", None
             )
@@ -134,15 +139,97 @@ def build_panels(cfg: dict) -> list[dict]:
         panel = fn(**kwargs) if kwargs else fn()
         return _normalize_panels(panel)
 
-    return [{"panel_id": "P1", "name": cfg.get("title", "Custom Panel"), "geometry": {}}]
+    return [{"panel_id": "P1", "name": title, "geometry": {}}]
+
+
+def _build_extra_panels(extras: list[str], m: dict, c: dict) -> list[dict]:
+    sa = _num(c, ["seam_allowance_cm"], 1.5)
+    bust = _num(m, ["bust_cm", "chest_cm"], 75.0)
+    waist = _num(m, ["waist_cm"], 70.0)
+    length = _num(m, ["length_cm", "skirt_length_cm", "garment_length_cm"], 55.0)
+
+    specs = {
+        "collar": ("COL", "Collar Block (x2)", max(bust * 0.55, 32.0) * 10.0, 95.0, {"self_fabric": 2, "interfacing": 1}),
+        "bomber_collar": ("BCOL", "Rib/Stand Bomber Collar (x2)", max(bust * 0.56, 33.0) * 10.0, 85.0, {"rib_knit": 1, "interfacing": 1}),
+        "sleeve": ("SLV", "Sleeve Block (x2)", max(bust * 0.22, 15.0) * 10.0, max(length * 0.95, 54.0) * 10.0, {"self_fabric": 2, "lining": 2}),
+        "front_facing": ("FFAC", "Front Facing / Lapel (x2)", 110.0, max(length, 52.0) * 10.0, {"self_fabric": 2, "interfacing": 2}),
+        "bodice_facing": ("BFAC", "Bodice / Strapless Facing (x2)", max(bust * 0.5, 30.0) * 10.0, 120.0, {"self_fabric": 2, "interfacing": 2}),
+        "hem_facing": ("HFAC", "Hem Facing Strip", max(waist * 1.4, 80.0) * 10.0, 65.0, {"self_fabric": 1, "interfacing": 1}),
+        "waistband": ("WB", "Contoured Waistband", max(waist + 3.0, 65.0) * 10.0, 80.0, {"self_fabric": 1, "interfacing": 1}),
+        "interfacing": ("INT", "Fusible Interfacing / Buckram Map", max(bust * 0.5, 35.0) * 10.0, max(length * 0.6, 30.0) * 10.0, {"interfacing": 1}),
+        "lining": ("LIN", "Full Lining Block", max(bust * 0.55, 40.0) * 10.0, max(length * 0.92, 45.0) * 10.0, {"lining": 1}),
+        "boning_channels": ("BON", "Boning Channel Guide", max(waist * 0.5, 30.0) * 10.0, max(length * 0.5, 25.0) * 10.0, {"boning_tape": 1}),
+    }
+
+    panels: list[dict] = []
+    for extra in extras:
+        spec = specs.get(extra)
+        if not spec:
+            continue
+        pid, name, w_mm, h_mm, cuts = spec
+        panels.append(
+            {
+                "panel_id": pid,
+                "name": name,
+                "garment_type": extra,
+                "cut_quantities": cuts,
+                "seam_allowance": {"default_value": sa},
+                "geometry": {
+                    "width_mm": round(float(w_mm), 1),
+                    "height_mm": round(float(h_mm), 1),
+                    "stitch_line_svg_path": f"M 0 0 L {w_mm:.1f} 0 L {w_mm:.1f} {h_mm:.1f} L 0 {h_mm:.1f} Z",
+                },
+            }
+        )
+    return panels
+
+
+def build_panels(cfg: dict, interpreted: dict) -> list[dict]:
+    garment_type = interpreted.get("garment_type", cfg.get("garment_type", "custom"))
+    blocks = interpreted.get("blocks") or [garment_type]
+    extras = interpreted.get("extras") or []
+    m = interpreted.get("measurements", cfg.get("measurements", {}))
+    c = interpreted.get("construction", cfg.get("construction", {}))
+    title = cfg.get("title", "Custom Garment")
+
+    panels: list[dict] = []
+    seen_ids: set[str] = set()
+    for blk in blocks:
+        for p in _build_block_panels(blk, m, c, title):
+            pid = p.get("panel_id", f"P{len(panels)+1}")
+            if pid not in seen_ids:
+                seen_ids.add(pid)
+                panels.append(p)
+
+    for p in _build_extra_panels(extras, m, c):
+        pid = p.get("panel_id", f"E{len(panels)+1}")
+        if pid not in seen_ids:
+            seen_ids.add(pid)
+            panels.append(p)
+
+    return panels
 
 
 def main() -> None:
     cfg = load_config()
-    garment_type = cfg.get("garment_type", "custom")
-    m = cfg.get("measurements", {})
-    c = cfg.get("construction", {})
-    panels = build_panels(cfg)
+    prompt = os.environ.get("GARMENT_PROMPT", "").strip() or str(cfg.get("prompt", "")).strip()
+
+    if interpret_request:
+        interpreted = interpret_request(prompt, fallback_type=str(cfg.get("garment_type", "circle_skirt")), current_cfg=cfg)
+    else:
+        interpreted = {
+            "title": cfg.get("title", "Custom Pattern"),
+            "garment_type": cfg.get("garment_type", "custom"),
+            "blocks": [cfg.get("garment_type", "custom")],
+            "extras": [],
+            "measurements": cfg.get("measurements", {}),
+            "construction": cfg.get("construction", {}),
+        }
+
+    garment_type = interpreted["garment_type"]
+    m = interpreted["measurements"]
+    c = interpreted["construction"]
+    panels = build_panels(cfg, interpreted)
 
     shopping_list = build_shopping_list(garment_type, m, c) if build_shopping_list else []
     sewing_steps = build_sewing_steps(garment_type, m, c) if build_sewing_steps else []
@@ -151,8 +238,10 @@ def main() -> None:
     output_dir.mkdir(exist_ok=True)
 
     payload = {
-        "title": cfg.get("title", "Custom Pattern"),
+        "title": interpreted.get("title") or cfg.get("title", "Custom Pattern"),
         "garment_type": garment_type,
+        "blocks": interpreted.get("blocks", []),
+        "extras": interpreted.get("extras", []),
         "measurements": m,
         "construction": c,
         "shopping_list": shopping_list,
