@@ -44,7 +44,7 @@ HEBREW_PART_LABELS = {
 
 PART_SPECS = {
     "bomber_front": {
-        "fabric_qty": "x2 (מראה)",
+        "fabric_qty": "x2",
         "lining_qty": "x2",
         "interfacing_flag": "כן (מלא / רוכסן)",
         "interfacing_detail": "פליזלין מלא / באקרם לפס רוכסן",
@@ -53,8 +53,8 @@ PART_SPECS = {
         "grain_axis": "vertical",
     },
     "bomber_back": {
-        "fabric_qty": "x1 (כפל בד)",
-        "lining_qty": "x1 (כפל בד)",
+        "fabric_qty": "x1",
+        "lining_qty": "x1",
         "interfacing_flag": "חלקי (כתפיים/צוואר)",
         "interfacing_detail": "פליזלין עליון (כתפיים/צוואר)",
         "fold": "כפל בד",
@@ -71,7 +71,7 @@ PART_SPECS = {
         "grain_axis": "vertical",
     },
     "bomber_collar": {
-        "fabric_qty": "x1 (כפל בד)",
+        "fabric_qty": "x1",
         "lining_qty": "x1",
         "interfacing_flag": "כן (2 צדדים)",
         "interfacing_detail": "פליזלין אריג בינוני (2 צדדים)",
@@ -80,8 +80,8 @@ PART_SPECS = {
         "grain_axis": "horizontal",
     },
     "collar": {
-        "fabric_qty": "x1 (כפל בד)",
-        "lining_qty": "x1 (כפל בד)",
+        "fabric_qty": "x1",
+        "lining_qty": "x1",
         "interfacing_flag": "כן",
         "interfacing_detail": "פליזלין / באקרם",
         "fold": "כפל בד",
@@ -89,7 +89,7 @@ PART_SPECS = {
         "grain_axis": "horizontal",
     },
     "rib_cuff_band": {
-        "fabric_qty": "x2 (כפל בד)",
+        "fabric_qty": "x2",
         "lining_qty": "ללא",
         "interfacing_flag": "לא",
         "interfacing_detail": "ללא פליזלין (אלסטיק)",
@@ -98,7 +98,7 @@ PART_SPECS = {
         "grain_axis": "horizontal",
     },
     "waistband": {
-        "fabric_qty": "x1 (כפל בד)",
+        "fabric_qty": "x1",
         "lining_qty": "ללא",
         "interfacing_flag": "כן (קשיח)",
         "interfacing_detail": "פליזלין קשיח",
@@ -111,6 +111,15 @@ PART_SPECS = {
         "lining_qty": "ללא",
         "interfacing_flag": "כן (חובה)",
         "interfacing_detail": "פליזלין מלא (חובה)",
+        "fold": None,
+        "fold_side": None,
+        "grain_axis": "vertical",
+    },
+    "corset_panel": {
+        "fabric_qty": "x4",
+        "lining_qty": "x4",
+        "interfacing_flag": "כן",
+        "interfacing_detail": "פליזלין אריג + תעלות עצמות",
         "fold": None,
         "fold_side": None,
         "grain_axis": "vertical",
@@ -381,7 +390,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
     quarter_bust = (bust + ease) / 4.0
     quarter_waist = (waist + ease * 0.6) / 4.0
     quarter_hip = (hip + ease * 0.6) / 4.0
-    dart_half = max(min((bust - waist) * 0.045, 1.1), 0.5)
+    dart_half = max(min((bust - waist) * 0.045, 1.2), 0.7)
     spec = _get_spec(part_key, c)
 
     if part_key in ("fitted_blazer", "bomber_front"):
@@ -418,11 +427,11 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         )
         outline.extend([(0.0, 0.0), (0.0, h - neck_drop)])
 
-        apex_x = w * 0.44
-        apex_y = h * 0.52
-        base_y = h * 0.30
+        # פנס משולש ברור בתוך החזית (ללא גלישה לשול)
+        apex_x = w * 0.46
+        apex_y = h * 0.55
+        base_y = h * 0.34
         dart_lines = [
-            [(apex_x, apex_y), (apex_x, base_y)],
             [(apex_x, apex_y), (apex_x - dart_half, base_y)],
             [(apex_x, apex_y), (apex_x + dart_half, base_y)],
         ]
@@ -662,7 +671,7 @@ def draw_header_and_overlap(
     c.drawRightString(
         w - 16 * mm,
         4.5 * mm,
-        heb_text("גזרי שוליים רק לפי הצורך | כפל בד = XXX | פיקים = חריץ על קו התפירה", font_name),
+        heb_text("גזרי שוליים רק לפי הצורך | כפל בד = XXX | אדום = פנס | פיקים = חריץ", font_name),
     )
     c.restoreState()
 
@@ -681,13 +690,13 @@ def _draw_fold_xxx_line(
     c.saveState()
     c.setStrokeColor(HexColor("#0D9488"))
     c.setFillColor(HexColor("#0F766E"))
-    c.setLineWidth(1.4)
+    c.setLineWidth(1.2)
     c.line(ax, ay, bx, by)
 
-    step = 14.0
+    step = 18.0
     count = max(int(dist // step), 1)
     angle_deg = math.degrees(math.atan2(by - ay, bx - ax))
-    c.setFont(font_name, 7.2)
+    c.setFont(font_name, 7.5)
     for i in range(1, count):
         t = i / count
         x = ax + (bx - ax) * t
@@ -764,7 +773,7 @@ def draw_blueprint_tile(
     c.setLineWidth(1.8)
     c.drawPath(path, stroke=1, fill=0)
 
-    # SA כחול מקווקו
+    # SA כחול מקווקו (מתאפס על צלע כפל בד)
     if sa_cm > 0:
         sa_pts = clamp_sa_to_fold(
             offset_polyline_normal(outline, sa_cm),
@@ -786,7 +795,7 @@ def draw_blueprint_tile(
         c.drawPath(sa_path, stroke=1, fill=0)
         c.setDash()
 
-    # סימון כפל בד ב-XXX
+    # סימון כפל בד ב-XXX על הצלע המקופלת
     if fold_label and fold_side:
         if fold_side == "left":
             _draw_fold_xxx_line(c, to_pt(min_x, min_y), to_pt(min_x, max_y), font_name)
@@ -795,7 +804,7 @@ def draw_blueprint_tile(
         elif fold_side == "bottom":
             _draw_fold_xxx_line(c, to_pt(min_x, min_y), to_pt(max_x, min_y), font_name)
 
-    # פנסים
+    # פנסים (אדום)
     for seg in dart_lines:
         if len(seg) >= 2:
             dpath = c.beginPath()
@@ -804,13 +813,13 @@ def draw_blueprint_tile(
             for pt in seg[1:]:
                 px, py = to_pt(*pt)
                 dpath.lineTo(px, py)
-            c.setDash([3, 2], 0)
+            c.setDash([4, 2], 0)
             c.setStrokeColor(HexColor("#DC2626"))
-            c.setLineWidth(1.1)
+            c.setLineWidth(1.2)
             c.drawPath(dpath, stroke=1, fill=0)
             c.setDash()
 
-    # פיקים מוצמדים ישירות לקו התפירה עם חריץ V
+    # פיקים מוצמדים לקו התפירה
     c.setStrokeColor(HexColor("#0F172A"))
     c.setFillColor(HexColor("#0F172A"))
     c.setLineWidth(1.35)
@@ -818,9 +827,7 @@ def draw_blueprint_tile(
     notch_len_pt = max(sa_cm * scale_pt_per_cm * 0.75, 5.0)
     for (nx, ny), note_lbl, count in notches:
         (cx, cy), (tx, ty) = _closest_on_polyline(outline, nx, ny)
-        # נורמל כלפי פנים הגזרה
         nx_in, ny_in = -ty, tx
-        # בודקים כיוון לפי מרכז הגזרה
         mid_x, mid_y = (min_x + max_x) * 0.5, (min_y + max_y) * 0.5
         if (cx + nx_in - mid_x) ** 2 + (cy + ny_in - mid_y) ** 2 > (cx - nx_in - mid_x) ** 2 + (cy - ny_in - mid_y) ** 2:
             nx_in, ny_in = -nx_in, -ny_in
@@ -838,14 +845,14 @@ def draw_blueprint_tile(
         if note_lbl and (work_x + 6 <= lx <= work_x + work_w - 6) and (work_y + 6 <= ly <= work_y + work_h - 6):
             c.drawCentredString(lx, ly, heb_text(note_lbl, font_name))
 
-    # כיוון חוט + תיבת מפרט ישירות על החלק
+    # כיוון חוט + תיבת מפרט על החלק
     safe_min_x = work_x + overlap_pt * 0.75
     safe_max_x = work_x + work_w - overlap_pt * 0.75
     safe_min_y = work_y + overlap_pt * 0.75
     safe_max_y = work_y + work_h - overlap_pt * 0.75
 
     gcx, gcy = to_pt((min_x + max_x) * 0.5, (min_y + max_y) * 0.56)
-    gcx = max(min(gcx, safe_max_x - 52), safe_min_x + 52)
+    gcx = max(min(gcx, safe_max_x - 56), safe_min_x + 56)
     gcy = max(min(gcy, safe_max_y - 46), safe_min_y + 46)
 
     c.setStrokeColor(HexColor("#475569"))
