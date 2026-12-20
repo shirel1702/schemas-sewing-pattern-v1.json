@@ -618,7 +618,7 @@ def draw_blueprint_tile(
         c.drawPath(spath, stroke=1, fill=0)
     c.restoreState()
 
-    # כפל בד XXX (מוזז פנימה כדי לא לדרוס את הקו)
+    # כפל בד XXX + תווית כפל בד ברורה (מוזז פנימה כדי לא לחתוך או לדרוס קווים)
     if spec.get("fold") and fold_side:
         p_a = to_pt(min_x, min_y) if fold_side != "right" else to_pt(max_x, min_y)
         p_b = (
@@ -626,21 +626,28 @@ def draw_blueprint_tile(
             if fold_side == "left"
             else (to_pt(max_x, max_y) if fold_side == "right" else to_pt(max_x, min_y))
         )
-        in_dx = 5.0 if fold_side == "left" else (-5.0 if fold_side == "right" else 0.0)
-        in_dy = 5.0 if fold_side == "bottom" else 0.0
+        in_dx = 12.0 if fold_side == "left" else (-12.0 if fold_side == "right" else 0.0)
+        in_dy = 11.0 if fold_side == "bottom" else 0.0
         dist = math.hypot(p_b[0] - p_a[0], p_b[1] - p_a[1])
         c.setStrokeColor(HexColor("#0D9488"))
         c.setFillColor(HexColor("#0F766E"))
         c.line(p_a[0], p_a[1], p_b[0], p_b[1])
         c.setFont(font_name, 7.2)
-        steps_n = max(int(dist // 34), 1)
+        steps_n = max(int(dist // 42), 1)
         for i in range(1, steps_n):
             t = i / steps_n
-            c.drawCentredString(
-                p_a[0] + (p_b[0] - p_a[0]) * t + in_dx,
-                p_a[1] + (p_b[1] - p_a[1]) * t + in_dy,
-                "XXX",
-            )
+            tx = p_a[0] + (p_b[0] - p_a[0]) * t + in_dx
+            ty = p_a[1] + (p_b[1] - p_a[1]) * t + in_dy
+            if fold_side == "left":
+                c.drawString(tx, ty, "XXX")
+            else:
+                c.drawCentredString(tx, ty, "XXX")
+        lbl_x = (p_a[0] + p_b[0]) * 0.5 + (in_dx * 1.6 if fold_side == "left" else 0.0)
+        lbl_y = (p_a[1] + p_b[1]) * 0.5 + (in_dy * 1.9 if fold_side == "bottom" else 0.0)
+        if fold_side == "left":
+            c.drawString(lbl_x, lbl_y + 12.0, heb_text("כפל בד", font_name))
+        else:
+            c.drawCentredString(lbl_x, lbl_y + 10.0, heb_text("כפל בד", font_name))
 
     # פנסים (אדום)
     for seg in geom.get("dart_lines") or []:
@@ -663,26 +670,26 @@ def draw_blueprint_tile(
         for off in ([-3.0, 3.0] if count >= 2 else [0.0]):
             c.line(pe[0] + off, pe[1], pe[0] + off + dx, pe[1] + dy)
         lbl_x = pe[0] + dx * 3.6
-        lbl_y = pe[1] + dy * 3.6 + (8.0 if fold_side == "bottom" and ny <= min_y + 0.5 else 0.0)
+        lbl_y = pe[1] + dy * 3.6 + (22.0 if fold_side == "bottom" and ny <= min_y + 0.5 else 0.0)
         c.drawCentredString(lbl_x, lbl_y, heb_text(note_lbl, font_name))
 
-    # תגית מפרט קבועה רק באריח הראשון של כל חלק
+    # תגית מפרט קבועה רק באריח הראשון של כל חלק (עם מרווח בטוח מהמסגרת)
     if row_idx == 1 and col_idx == 1:
-        bx, by, bw, bh = work_x + work_w - 108, work_y + work_h - 42, 104, 36
+        bx, by, bw, bh = work_x + work_w - 116, work_y + work_h - 48, 108, 38
         c.setFillColor(HexColor("#FFFFFF"))
         c.setStrokeColor(HexColor("#334155"))
         c.rect(bx, by, bw, bh, fill=1, stroke=1)
         c.setFillColor(HexColor("#0F172A"))
         c.setFont(font_name, 7.2)
         c.drawRightString(
-            bx + bw - 4, by + 25, heb_text(f"בד: {spec.get('fabric_qty', 'x2')}", font_name)
+            bx + bw - 5, by + 26, heb_text(f"בד: {spec.get('fabric_qty', 'x2')}", font_name)
         )
         c.drawRightString(
-            bx + bw - 4, by + 14, heb_text(f"בטנה: {spec.get('lining_qty', 'x2')}", font_name)
+            bx + bw - 5, by + 15, heb_text(f"בטנה: {spec.get('lining_qty', 'x2')}", font_name)
         )
         c.drawRightString(
-            bx + bw - 4,
-            by + 3.5,
+            bx + bw - 5,
+            by + 4,
             heb_text(f"פליזלין: {spec.get('interfacing_flag', 'לא')}", font_name),
         )
 
