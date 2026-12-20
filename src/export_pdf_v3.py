@@ -10,8 +10,7 @@ from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
-from shapely.geometry import LineString, Polygon
-from shapely.ops import unary_union
+from shapely.geometry import Polygon
 
 INPUT_JSON = Path("output/pattern.json")
 FALLBACK_CONFIG_JSON = Path("config/measurements.json")
@@ -362,13 +361,13 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
 def compute_sa_polylines(
     outline: list[tuple[float, float]], sa_cm: float, fold_side: str | None
 ) -> list[list[tuple[float, float]]]:
-    """מחזיר קווי SA רציפים (פוליליינים) עגולים ויציבים, ללא SA על צלע כפל בד."""
+    """מחזיר קווי SA רציפים עם פינות שפיציות (mitre) כמו בגזרה, ללא SA על צלע כפל בד."""
     if sa_cm <= 0 or len(outline) < 4:
         return []
     poly = Polygon(outline)
     if not poly.is_valid:
         poly = poly.buffer(0)
-    outer = poly.buffer(sa_cm, join_style=1, resolution=20)
+    outer = poly.buffer(sa_cm, join_style=2, mitre_limit=2.5, resolution=16)
     if outer.is_empty:
         return []
 
@@ -378,7 +377,7 @@ def compute_sa_polylines(
     cur: list[tuple[float, float]] = []
 
     def is_fold_pt(x: float, y: float) -> bool:
-        tol = max(sa_cm * 0.25, 0.2)
+        tol = max(sa_cm * 0.45, 0.35)
         if fold_side == "left" and x <= minx + tol:
             return True
         if fold_side == "right" and x >= maxx - tol:
@@ -397,10 +396,9 @@ def compute_sa_polylines(
     if len(cur) >= 2:
         polylines.append(cur)
 
-    # חיבור קצוות אם הקו עוטף את נקודת ההתחלה/סיום
     if len(polylines) >= 2:
         first, last = polylines[0], polylines[-1]
-        if math.hypot(first[0][0] - last[-1][0], first[0][1] - last[-1][1]) < sa_cm * 0.6:
+        if math.hypot(first[0][0] - last[-1][0], first[0][1] - last[-1][1]) < sa_cm * 0.8:
             polylines[0] = last + first[1:]
             polylines.pop()
 
@@ -607,7 +605,7 @@ def draw_blueprint_tile(
     c.setLineWidth(1.8)
     c.drawPath(path, stroke=1, fill=0)
 
-    # SA רציף ועגול ללא קפיצות
+    # SA רציף עם פינות שפיציות (mitre)
     c.saveState()
     c.setDash([5, 3], 0)
     c.setStrokeColor(HexColor("#2563EB"))
@@ -620,7 +618,7 @@ def draw_blueprint_tile(
         c.drawPath(spath, stroke=1, fill=0)
     c.restoreState()
 
-    # כפל בד XXX
+    # כפל בד XXX (מוזז פנימה כדי לא לדרוס את הקו)
     if spec.get("fold") and fold_side:
         p_a = to_pt(min_x, min_y) if fold_side != "right" else to_pt(max_x, min_y)
         p_b = (
@@ -628,16 +626,19 @@ def draw_blueprint_tile(
             if fold_side == "left"
             else (to_pt(max_x, max_y) if fold_side == "right" else to_pt(max_x, min_y))
         )
+        in_dx = 5.0 if fold_side == "left" else (-5.0 if fold_side == "right" else 0.0)
+        in_dy = 5.0 if fold_side == "bottom" else 0.0
         dist = math.hypot(p_b[0] - p_a[0], p_b[1] - p_a[1])
         c.setStrokeColor(HexColor("#0D9488"))
         c.setFillColor(HexColor("#0F766E"))
         c.line(p_a[0], p_a[1], p_b[0], p_b[1])
         c.setFont(font_name, 7.2)
-        for i in range(1, max(int(dist // 26), 1)):
-            t = i / max(int(dist // 26), 1)
+        steps_n = max(int(dist // 34), 1)
+        for i in range(1, steps_n):
+            t = i / steps_n
             c.drawCentredString(
-                p_a[0] + (p_b[0] - p_a[0]) * t,
-                p_a[1] + (p_b[1] - p_a[1]) * t + 2,
+                p_a[0] + (p_b[0] - p_a[0]) * t + in_dx,
+                p_a[1] + (p_b[1] - p_a[1]) * t + in_dy,
                 "XXX",
             )
 
@@ -651,7 +652,7 @@ def draw_blueprint_tile(
         c.line(p1[0], p1[1], p2[0], p2[1])
         c.restoreState()
 
-    # פיקים קצרים פנימה בלבד
+    # פיקים קצרים פנימה + תוויות מרווחות
     c.setStrokeColor(HexColor("#0F172A"))
     c.setFont(font_name, 7.2)
     mid_x, mid_y = (min_x + max_x) * 0.5, (min_y + max_y) * 0.5
@@ -661,7 +662,9 @@ def draw_blueprint_tile(
         dy = 6.0 if ny < mid_y else (-6.0 if ny > mid_y else 0.0)
         for off in ([-3.0, 3.0] if count >= 2 else [0.0]):
             c.line(pe[0] + off, pe[1], pe[0] + off + dx, pe[1] + dy)
-        c.drawCentredString(pe[0] + dx * 2.2, pe[1] + dy * 2.2, heb_text(note_lbl, font_name))
+        lbl_x = pe[0] + dx * 3.6
+        lbl_y = pe[1] + dy * 3.6 + (8.0 if fold_side == "bottom" and ny <= min_y + 0.5 else 0.0)
+        c.drawCentredString(lbl_x, lbl_y, heb_text(note_lbl, font_name))
 
     # תגית מפרט קבועה רק באריח הראשון של כל חלק
     if row_idx == 1 and col_idx == 1:
