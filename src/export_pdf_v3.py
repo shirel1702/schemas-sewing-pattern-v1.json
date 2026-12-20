@@ -166,9 +166,9 @@ def _signed_area(pts: list[tuple[float, float]]) -> float:
 
 
 def offset_polyline_normal(
-    pts: list[tuple[float, float]], offset_cm: float, miter_limit: float = 2.2
+    pts: list[tuple[float, float]], offset_cm: float, miter_limit: float = 1.35
 ) -> list[tuple[float, float]]:
-    """אופסט אמיתי בניצב לכל מקטע (מונע עיוות רדיאלי של פתח צוואר וארמהול)."""
+    """אופסט אחיד יחסית בניצב לקטעים עם ריכוך פינות חדות (מונע שפיצים בשרוול)."""
     if len(pts) < 3 or abs(offset_cm) < 1e-6:
         return list(pts)
 
@@ -178,33 +178,52 @@ def offset_polyline_normal(
     orient = 1.0 if _signed_area(ring) >= 0 else -1.0
     d = offset_cm * orient
 
-    normals: list[tuple[float, float]] = []
+    seg_normals: list[tuple[float, float]] = []
+    seg_lengths: list[float] = []
     for i in range(n):
         x1, y1 = ring[i]
         x2, y2 = ring[(i + 1) % n]
         dx, dy = x2 - x1, y2 - y1
-        ln = math.hypot(dx, dy) or 1.0
-        # נורמל חיצוני
-        normals.append((dy / ln, -dx / ln))
+        ln = math.hypot(dx, dy)
+        seg_lengths.append(ln)
+        if ln < 1e-6:
+            seg_normals.append((0.0, 0.0))
+        else:
+            seg_normals.append((dy / ln, -dx / ln))
 
     out: list[tuple[float, float]] = []
+    max_offset = abs(d) * miter_limit
+
     for i in range(n):
-        n_prev = normals[(i - 1) % n]
-        n_curr = normals[i]
+        n_prev = seg_normals[(i - 1) % n]
+        n_curr = seg_normals[i]
+        l_prev = seg_lengths[(i - 1) % n]
+        l_curr = seg_lengths[i]
+
+        if l_prev < 1e-6 and l_curr < 1e-6:
+            out.append(ring[i])
+            continue
+        if l_prev < 1e-6:
+            n_prev = n_curr
+        if l_curr < 1e-6:
+            n_curr = n_prev
+
+        dot = max(-1.0, min(1.0, n_prev[0] * n_curr[0] + n_prev[1] * n_curr[1]))
         bx = n_prev[0] + n_curr[0]
         by = n_prev[1] + n_curr[1]
         bl = math.hypot(bx, by)
-        if bl < 1e-6:
-            ox, oy = n_curr[0] * d, n_curr[1] * d
+
+        if bl < 1e-6 or dot < -0.25:
+            p_in = (ring[i][0] + n_prev[0] * d, ring[i][1] + n_prev[1] * d)
+            p_out = (ring[i][0] + n_curr[0] * d, ring[i][1] + n_curr[1] * d)
+            out.extend([p_in, p_out])
         else:
             bx, by = bx / bl, by / bl
             denom = bx * n_curr[0] + by * n_curr[1]
-            scale = d / max(denom, 0.35)
-            max_len = abs(d) * miter_limit
-            if abs(scale) > max_len:
-                scale = math.copysign(max_len, scale)
-            ox, oy = bx * scale, by * scale
-        out.append((ring[i][0] + ox, ring[i][1] + oy))
+            scale = d / max(denom, 0.55)
+            if abs(scale) > max_offset:
+                scale = math.copysign(max_offset, scale)
+            out.append((ring[i][0] + bx * scale, ring[i][1] + by * scale))
 
     if closed and out:
         out.append(out[0])
@@ -257,9 +276,9 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         )
         outline.extend([(0.0, 0.0), (0.0, h - neck_drop)])
 
-        apex_x = w * 0.46
-        apex_y = h * 0.55
-        base_y = h * 0.34
+        apex_x = w * 0.44
+        apex_y = h * 0.52
+        base_y = h * 0.30
         dart_lines = [
             [(apex_x, apex_y), (apex_x, base_y)],
             [(apex_x, apex_y), (apex_x - dart_half, base_y)],
@@ -318,6 +337,7 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
         bicep_w = max(bust * 0.43, 34.0)
         cuff_w = max(waist * 0.34, 23.0)
         len_s = max(length * 0.96, 54.0)
+        dx = (bicep_w - cuff_w) / 2.0
 
         outline = [(0.0, len_s - cap_h)]
         outline.extend(
@@ -326,10 +346,9 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
                 (bicep_w * 0.24, len_s + 1.5),
                 (bicep_w * 0.76, len_s + 1.5),
                 (bicep_w, len_s - cap_h),
-                18,
+                20,
             )
         )
-        dx = (bicep_w - cuff_w) / 2.0
         outline.extend([(bicep_w - dx, 0.0), (dx, 0.0), (0.0, len_s - cap_h)])
 
         notches = [
@@ -363,9 +382,9 @@ def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
             "grain_axis": "horizontal",
         }
 
-    if part_key == "rib_cuff_band":
-        w = max(waist * 0.42, 28.0)
-        h = 9.0
+    if part_key in ("rib_cuff_band", "waistband"):
+        w = max(waist * 0.44, 28.0)
+        h = 9.5
         outline = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h), (0.0, 0.0)]
         return {
             "outline": outline,
@@ -701,6 +720,11 @@ def main() -> None:
         if span_w_cm * scale_1to1 <= work_w and span_h_cm * scale_1to1 <= work_h:
             rows, cols = 1, 1
             scale_pt_per_cm = scale_1to1
+        elif "collar" in part_key or part_key in ("rib_cuff_band", "waistband"):
+            rows, cols = 1, 2
+            scale_w = (work_w * cols - overlap_pt) / span_w_cm
+            scale_h = (work_h - overlap_pt) / span_h_cm
+            scale_pt_per_cm = min(scale_w, scale_h, scale_1to1)
         else:
             rows, cols = 2, 2
             scale_w = (work_w * cols - overlap_pt) / span_w_cm
