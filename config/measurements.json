@@ -1,17 +1,16 @@
 {
-  "title": "Chocolate Suede Bomber + Extras",
-  "prompt": "בומבר מזמש שוקולד עם צווארון, שרוול, עיבוד ופליזלין",
-  "garment_type": "bomber_jacket",
+  "title": "מחוך קאפים מחוטב",
+  "prompt": "מחוך סטרפלס עם קאפים מובנים ותפרי נסיכה/עצמות (boning), פאנלים צמודים בחזית ובגב, תוספת תפר 1 ס\"מ, סגירה אחורית עם רוכסן או שריכה. לכלול חלוקה ברורה של חלקי הקאפ (פנימי וחיצוני), פאנל קדמי מרכזי, פאנלי צד, גב, ובטנה.",
   "measurements": {
     "bust_cm": 81,
     "waist_cm": 70,
-    "hip_cm": 90,
-    "length_cm": 58,
-    "ease_cm": 6.0
+    "hip_cm": 97,
+    "length_cm": 38,
+    "ease_cm": -4.0
   },
   "construction": {
-    "seam_allowance_cm": 1.5,
-    "panel_count": 6,
-    "has_lining": true
+    "seam_allowance_cm": 1.0,
+    "has_lining": true,
+    "has_waist_dart": false
   }
 }
