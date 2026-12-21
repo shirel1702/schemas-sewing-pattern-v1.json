@@ -1037,7 +1037,7 @@ def main() -> None:
     c.setFont(font_name, 14)
     c.drawRightString(w - 20 * mm, h - 24 * mm, heb_text("מפרט גזרה", font_name))
     y_pos = h - 40 * mm
-    for part_key, geom in prepared:
+    for part_key, geom, _, _, _ in prepared:
         spec = geom["spec"]
         lbl = spec.get("label_he") or HEBREW_PART_LABELS.get(part_key, part_key)
         c.setFont(font_name, 10)
