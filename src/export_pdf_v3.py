@@ -149,8 +149,8 @@ def load_pattern_data() -> dict:
         else {}
     )
     return {
-        "title": cfg.get("title") or cfg.get("prompt") or "בומבר מזמש שוקולד",
-        "garment_type": cfg.get("garment_type") or "bomber_jacket",
+        "title": cfg.get("title") or cfg.get("prompt") or "גזרה מותאמת",
+        "garment_type": cfg.get("garment_type") or "custom_garment",
         "blocks": cfg.get("blocks") or ["fitted_blazer"],
         "extras": cfg.get("extras") or ["bomber_collar", "sleeve", "front_facing"],
         "measurements": cfg.get("measurements")
@@ -199,6 +199,78 @@ def _get_spec(part_key: str, c_cfg: dict) -> dict:
     if not c_cfg.get("has_lining", True):
         base["lining_qty"] = "ללא"
     return base
+
+
+def build_part_blueprint_from_json(part: dict, default_sa_cm: float, c_cfg: dict) -> tuple[str, dict]:
+    pid = str(part.get("id") or "part")
+    label_he = part.get("label_he") or HEBREW_PART_LABELS.get(pid, pid)
+    outline = [(float(p[0]), float(p[1])) for p in (part.get("outline") or [])]
+
+    fold_edge = part.get("fold_edge")
+    interfacing = part.get("interfacing") or "לפי בד"
+    spec = {
+        "label_he": label_he,
+        "fabric_qty": part.get("fabric_qty") or "x2",
+        "lining_qty": part.get("lining_qty")
+        or ("x2" if c_cfg.get("has_lining", True) else "ללא"),
+        "interfacing_flag": interfacing,
+        "interfacing_detail": interfacing,
+        "fold": "כפל בד" if fold_edge else None,
+        "fold_side": fold_edge,
+        "grain_axis": part.get("grain_axis")
+        or ("horizontal" if fold_edge == "bottom" else "vertical"),
+        "seam_allowance_cm": float(part.get("seam_allowance_cm", default_sa_cm)),
+    }
+
+    notches = []
+    for n in part.get("notches") or []:
+        pt = n.get("pt") or [0.0, 0.0]
+        notches.append(
+            (
+                (float(pt[0]), float(pt[1])),
+                str(n.get("label") or "פיק"),
+                int(n.get("count") or 1),
+                str(n.get("side") or "left"),
+            )
+        )
+
+    dart_lines = []
+    dart_apex = None
+    for d in part.get("darts") or []:
+        bl = d.get("base_left")
+        br = d.get("base_right")
+        ap = d.get("apex")
+        if bl and br and ap:
+            p_bl = (float(bl[0]), float(bl[1]))
+            p_br = (float(br[0]), float(br[1]))
+            p_ap = (float(ap[0]), float(ap[1]))
+            mid_base = ((p_bl[0] + p_br[0]) * 0.5, (p_bl[1] + p_br[1]) * 0.5)
+            dart_lines.extend([[p_bl, p_ap], [p_br, p_ap], [mid_base, p_ap]])
+            dart_apex = p_ap
+
+    grain = part.get("grainline") or {}
+    min_x = min((p[0] for p in outline), default=0.0)
+    max_x = max((p[0] for p in outline), default=10.0)
+    min_y = min((p[1] for p in outline), default=0.0)
+    max_y = max((p[1] for p in outline), default=10.0)
+
+    geom = {
+        "outline": outline,
+        "dart_lines": dart_lines,
+        "dart_apex": dart_apex,
+        "grain_x": float(grain.get("x", (min_x + max_x) * 0.5)),
+        "grain_y_start": grain.get("y_start"),
+        "grain_y_end": grain.get("y_end"),
+        "notches": notches,
+        "spec": spec,
+    }
+    if fold_edge == "bottom":
+        bottom_y = min_y
+        geom["fold_curve"] = [(p[0], p[1]) for p in outline if abs(p[1] - bottom_y) < 0.05] or [
+            (min_x, bottom_y),
+            (max_x, bottom_y),
+        ]
+    return pid, geom
 
 
 def build_part_blueprint(part_key: str, m: dict, c: dict) -> dict:
@@ -407,7 +479,6 @@ def compute_sa_polylines(
     if not poly.is_valid:
         poly = poly.buffer(0)
 
-    # join_style=1 (round) מונע את חיתוך ה-mitre השטוח והמדרגות בקודקודים חדים
     outer = poly.buffer(sa_cm, join_style=1, resolution=20)
     if outer.is_empty:
         return []
@@ -476,11 +547,12 @@ def compute_sa_polylines(
     return polylines
 
 
-def export_master_svg(prepared: list, sa_cm: float) -> None:
+def export_master_svg(prepared: list, default_sa_cm: float) -> None:
     cursor_x = 4.0
     parts_svg = []
     max_h = 30.0
     for part_key, geom, _, _, _ in prepared:
+        sa_cm = float(geom["spec"].get("seam_allowance_cm", default_sa_cm))
         outline = geom["outline"]
         minx = min(p[0] for p in outline)
         maxx = max(p[0] for p in outline)
@@ -534,7 +606,7 @@ def draw_calibration_page(c: canvas.Canvas, data: dict, font_name: str, total_pa
     )
     c.setFont(font_name, 10)
     c.drawRightString(
-        w - 22 * mm, h - 28 * mm, heb_text(f"גזרה: {data.get('title', 'בומבר')}", font_name)
+        w - 22 * mm, h - 28 * mm, heb_text(f"גזרה: {data.get('title', 'גזרה')}", font_name)
     )
     c.setFont(font_name, 9)
     c.drawRightString(
@@ -567,7 +639,7 @@ def draw_header_and_overlap(
     overlap_pt: float,
 ) -> None:
     w, h = A4
-    part_he = HEBREW_PART_LABELS.get(part_key, part_key)
+    part_he = spec.get("label_he") or HEBREW_PART_LABELS.get(part_key, part_key)
     c.saveState()
     c.setStrokeColor(HexColor("#334155"))
     c.setFillColor(HexColor("#F8FAFC"))
@@ -802,8 +874,14 @@ def draw_blueprint_tile(
 
     grain_x_cm = geom.get("grain_x", (min_x + max_x) * 0.5)
     g_x = to_pt(grain_x_cm, 0.0)[0]
-    g_y1 = to_pt(0.0, min_y + (max_y - min_y) * 0.38)[1]
-    g_y2 = to_pt(0.0, min_y + (max_y - min_y) * 0.62)[1]
+    y_start_cm = geom.get("grain_y_start")
+    y_end_cm = geom.get("grain_y_end")
+    if y_start_cm is not None and y_end_cm is not None:
+        g_y1 = to_pt(0.0, float(y_start_cm))[1]
+        g_y2 = to_pt(0.0, float(y_end_cm))[1]
+    else:
+        g_y1 = to_pt(0.0, min_y + (max_y - min_y) * 0.38)[1]
+        g_y2 = to_pt(0.0, min_y + (max_y - min_y) * 0.62)[1]
     if g_y2 - g_y1 > 24 and _in_work_area(
         g_x, (g_y1 + g_y2) * 0.5, work_x, work_y, work_w, work_h, 22
     ):
@@ -841,18 +919,31 @@ def draw_blueprint_tile(
 
 
 def main() -> None:
-    print("EXPORT_V3_FINAL_CLEAN")
+    print("EXPORT_V3_GENERIC_PARTS")
     OUTPUT_PDF.parent.mkdir(parents=True, exist_ok=True)
     data = load_pattern_data()
     font_name = register_hebrew_font()
     m, c_cfg = data.get("measurements", {}), data.get("construction", {})
-    sa_cm = float(c_cfg.get("seam_allowance_cm", 1.5))
+    default_sa_cm = float(c_cfg.get("seam_allowance_cm", 1.5))
 
-    raw_parts = list(dict.fromkeys([*(data.get("blocks") or []), *(data.get("extras") or [])]))
-    parts = []
-    for p in raw_parts:
-        parts.extend(["bomber_front", "bomber_back"] if p == "fitted_blazer" else [p])
-    parts = parts or ["bomber_front", "bomber_back", "sleeve", "bomber_collar", "front_facing"]
+    part_entries: list[tuple[str, dict]] = []
+    if isinstance(data.get("parts"), list) and data["parts"]:
+        for part in data["parts"]:
+            pid, geom = build_part_blueprint_from_json(part, default_sa_cm, c_cfg)
+            if len(geom["outline"]) >= 4:
+                part_entries.append((pid, geom))
+
+    if not part_entries:
+        raw_parts = list(
+            dict.fromkeys([*(data.get("blocks") or []), *(data.get("extras") or [])])
+        )
+        parts = []
+        for p in raw_parts:
+            parts.extend(["bomber_front", "bomber_back"] if p == "fitted_blazer" else [p])
+        parts = parts or ["bomber_front", "bomber_back", "sleeve", "bomber_collar", "front_facing"]
+        for part_key in parts:
+            geom = build_part_blueprint(part_key, m, c_cfg)
+            part_entries.append((part_key, geom))
 
     w, h = A4
     overlap_pt = 15 * mm
@@ -860,8 +951,8 @@ def main() -> None:
     work_w, work_h = w - 32 * mm, (h - 36 * mm) - work_y
 
     prepared = []
-    for part_key in parts:
-        geom = build_part_blueprint(part_key, m, c_cfg)
+    for part_key, geom in part_entries:
+        sa_cm = float(geom["spec"].get("seam_allowance_cm", default_sa_cm))
         outline = geom["outline"]
         span_w = max(
             max(p[0] for p in outline)
@@ -894,7 +985,7 @@ def main() -> None:
             )
         prepared.append((part_key, geom, rows, cols, scale))
 
-    export_master_svg(prepared, sa_cm)
+    export_master_svg(prepared, default_sa_cm)
 
     total_pages = 1 + sum(r * col for _, _, r, col, _ in prepared) + 1
     c = canvas.Canvas(str(OUTPUT_PDF), pagesize=A4)
@@ -903,6 +994,7 @@ def main() -> None:
     page_num = 2
     for part_key, geom, rows, cols, scale in prepared:
         spec = geom["spec"]
+        sa_cm = float(spec.get("seam_allowance_cm", default_sa_cm))
         for r in range(1, rows + 1):
             for col in range(1, cols + 1):
                 draw_header_and_overlap(
@@ -945,14 +1037,15 @@ def main() -> None:
     c.setFont(font_name, 14)
     c.drawRightString(w - 20 * mm, h - 24 * mm, heb_text("מפרט גזרה", font_name))
     y_pos = h - 40 * mm
-    for part_key in parts:
-        spec = _get_spec(part_key, c_cfg)
+    for part_key, geom in prepared:
+        spec = geom["spec"]
+        lbl = spec.get("label_he") or HEBREW_PART_LABELS.get(part_key, part_key)
         c.setFont(font_name, 10)
         c.drawRightString(
             w - 20 * mm,
             y_pos,
             heb_text(
-                f"• {HEBREW_PART_LABELS.get(part_key, part_key)} — בד: {spec['fabric_qty']}, בטנה: {spec['lining_qty']}, {spec['interfacing_detail']}",
+                f"• {lbl} — בד: {spec['fabric_qty']}, בטנה: {spec['lining_qty']}, {spec['interfacing_detail']}",
                 font_name,
             ),
         )
